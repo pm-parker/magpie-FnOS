@@ -1,11 +1,19 @@
 #!/bin/bash
 # Magpie on fnOS: start, stop and status of the gateway and its page.
 #
-# One process (`magpie web --gateway --no-open`) serves the OpenAI-compatible
+# One process (`magpie web --no-open`) serves the OpenAI-compatible
 # gateway on 127.0.0.1:3425 and the page on the app's Unix socket, which
 # fnOS's gateway fronts at /app/magpie. Every file magpie writes goes under
 # $TRIM_PKGVAR (XDG_* pointed there), so the install folder stays as the
 # package laid it down and an upgrade loses nothing.
+#
+# no --gateway: that flag tells a page it serves other machines' agents
+# only, and the page then hides its Agents view (GATEWAY_HIDES). On fnOS
+# the agents are this NAS's own apps (agent/fnos.go), the page is their
+# admin's, and a false "no agents here" at boot (before an app's first
+# install) stuck the page in gateway mode for good. The gateway itself —
+# the OpenAI-compatible one the NAS's agents point at — comes with
+# `magpie web` regardless; --gateway only ever meant the page's mode.
 
 LOG_FILE="${TRIM_PKGVAR}/log/magpie.log"
 PID_FILE="${TRIM_PKGVAR}/magpie.pid"
@@ -98,7 +106,7 @@ start_app() {
     MAGPIE_WEB_SIGN_IN=fnos \
     MAGPIE_WEB_SOCKET="$SOCKET_PATH" \
     MAGPIE_WEB_PREFIX="$GATEWAY_PREFIX" \
-    nohup "$BIN" web --gateway --no-open --addr "$GATEWAY_ADDR" >> "$LOG_FILE" 2>&1 &
+    nohup "$BIN" web --no-open --addr "$GATEWAY_ADDR" >> "$LOG_FILE" 2>&1 &
   echo "$!" > "$PID_FILE" || {
     echo "cannot write $PID_FILE" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
     stop_app
