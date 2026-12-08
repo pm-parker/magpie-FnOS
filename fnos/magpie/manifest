@@ -11,4 +11,4 @@ install_type=root
 desktop_uidir=ui
 desktop_applaunchname=magpie.main
 ctl_stop=true
-changelog=fnOS build v0.1.5920-3-g236f7eafd-dirty.
+changelog=fnOS build v0.1.5920-4-gdae54d441-dirty.

@@ -73,6 +73,24 @@ start_app() {
   if status_app; then
     return 0
   fi
+  # the port is ours to claim: an install fails as "unknown reason"
+  # when another magpie (an older fpk's, or a self-updated orphan) is
+  # still listening, so say so plainly and stop that one
+  other="$(ss -tlnp 2>/dev/null | grep -F "${GATEWAY_ADDR##*:}" | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)"
+  if [ -n "$other" ] && [ "$other" != "$$" ]; then
+    if [ "$(cat "$PID_FILE" 2>/dev/null)" != "$other" ]; then
+      log_msg "port ${GATEWAY_ADDR##*:} is held by pid $other ($(ps -o comm= -p "$other" 2>/dev/null)); stopping it"
+      kill -TERM "$other" 2>>"$LOG_FILE" || true
+      sleep 2
+      kill -KILL "$other" 2>>"$LOG_FILE" 2>/dev/null || true
+      sleep 1
+    fi
+  fi
+  if ss -tln 2>/dev/null | grep -qF "${GATEWAY_ADDR##*:}"; then
+    echo "端口 ${GATEWAY_ADDR##*:} 被占用，且占用进程无法结束：请在 SSH 上运行 \`ss -tlnp | grep ${GATEWAY_ADDR##*:}\` 找到它，结束或改用其他端口后再启动。" > "$TRIM_TEMP_LOGFILE"
+    log_msg "port ${GATEWAY_ADDR##*:} still held after cleanup"
+    exit 1
+  fi
   log_msg "Starting Magpie ($arch)..."
   rm -f "$SOCKET_PATH"
   cd "$TRIM_APPDEST" || exit 1
@@ -100,6 +118,11 @@ start_app() {
   log_msg "Magpie did not come up; last lines:"
   tail -n 20 "$LOG_FILE" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
   echo "Magpie did not start; see $LOG_FILE" >> "$TRIM_TEMP_LOGFILE"
+  # the installer shows TRIM_TEMP_LOGFILE's content as the failure's
+  # reason; when it cannot be written (or the installer reads it before
+  # this), the same words land in the app's log, which the user can
+  # open from the share
+  tail -n 25 "$LOG_FILE" > "${TRIM_PKGVAR}/start-failure.log" 2>/dev/null
   stop_app
   exit 1
 }

@@ -7,7 +7,7 @@
         "helpText": "修改后应用会自动重启以生效。管理页面不受影响，始终走飞牛统一网关。"
       },
       {
-        "type": "select",
+        "type": "radio",
         "field": "wizard_gateway_listen",
         "label": "API 网关监听",
         "initValue": "local",
