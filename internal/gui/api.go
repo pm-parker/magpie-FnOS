@@ -254,10 +254,15 @@ type agentJSON struct {
 	Added  *bool  `json:"added,omitempty"`
 	// Launch: the command that starts an agent taking the gateway only
 	// from its environment (agy) on magpie, to copy; on a fnOS NAS, the
-	// line to run as the app's user that puts the gateway in its config
+	// lines to run as the app's user that puts the gateway in its config
 	// (agent.FnosLaunch), with Fnos saying so
 	Launch string `json:"launch,omitempty"`
 	Fnos   bool   `json:"fnos,omitempty"`
+	// AdminLaunch, on a fnOS NAS, is Launch in the form an administrator
+	// runs as is from any shell: sudo with the app user's env (fnOS's
+	// apps log in with nologin shells). "" when the app's layout isn't
+	// known to magpie; Launch alone stands then.
+	AdminLaunch string `json:"adminLaunch,omitempty"`
 	// Typed: what starts it on magpie typed in a new terminal, a function
 	// magpie gave the user's shells (agy); the launch is for one open now
 	Typed string `json:"typed,omitempty"`
@@ -4265,6 +4270,9 @@ func state() stateJSON {
 		if aj.Launch == "" && FnosApp() {
 			aj.Launch = agent.FnosLaunch(a)
 			aj.Fnos = aj.Launch != ""
+			if aj.Fnos && a.Fnos() != nil {
+				aj.AdminLaunch = a.Fnos().AdminLine(aj.Launch)
+			}
 		}
 		if a.Typed != nil && aj.Launch != "" {
 			aj.Typed = a.Typed()

@@ -1158,11 +1158,19 @@ function explainFnos(a, err) {
   head.append(el("b", "", t("{name} runs as its own user on fnOS", { name: a.name })));
   ed.append(head);
   const app = (a.id.split("@fnos:")[1] || "").trim();
-  ed.append(el("p", "lib-confirm", t("Its config belongs to the user {app} runs as, and magpie's user can't open it. The lines below are {name}'s own config commands: they point {name} at magpie's gateway with a key made for it. Run them in {app}'s own terminal on fnOS (the app's page has one, with its hermes on PATH) and {name} asks magpie from then on.", { name: a.name, app: app || "the app" })));
-  const cp = el("button", "text primary", t("Copy the line"));
+  ed.append(el("p", "lib-confirm", t("Its config belongs to the user {app} runs as, and magpie's user can't write it. The lines below are {name}'s own config commands: they point {name} at magpie's gateway with a key made for it. Run them as that user on the NAS — from {app}'s own terminal, or as an administrator with the full command at the foot of this dialog — and {name} asks magpie from then on. The key is saved to its .env and survives the app's restarts.", { name: a.name, app: app || "the app" })));
+  const cp = el("button", "text primary", t("Copy the lines"));
   cp.type = "button";
-  cp.onclick = (e) => { e.stopPropagation(); copy(a.launch, t("Line for the NAS"), null, t("Copied — run it on the NAS as {app}'s user", { app: app || "the app" })); };
+  cp.onclick = (e) => { e.stopPropagation(); copy(a.adminLaunch ? a.launch + "\n# as an administrator, from any shell on the NAS:\n" + a.adminLaunch : a.launch, t("Line for the NAS"), null, t("Copied — run it on the NAS as {app}'s user", { app: app || "the app" })); };
   ed.append(line(code(a.launch), cp));
+  // the same with sudo and the user's env spelled out: fnOS's apps log in
+  // with nologin shells, so "as the app's user" needs this, spelled
+  if (a.adminLaunch) {
+    const cpa = el("button", "text", t("Copy"));
+    cpa.type = "button";
+    cpa.onclick = (e) => { e.stopPropagation(); copy(a.adminLaunch, t("Administrator's line"), null, t("Copied — run it in an administrator's shell on the NAS")); };
+    ed.append(line(code(a.adminLaunch), cpa));
+  }
   const bar = el("div", "bar");
   const ok = el("button", "text", t("Close"));
   ok.onclick = cancelAsk;
@@ -1718,6 +1726,9 @@ function connectRow(a, row, who, { fields, extras, fieldBtn, sw, kind }) {
     // only way it takes magpie: on the row, before the model
     const launch = a.wired && fields.querySelector(".field.launch");
     if (launch) row.append(launch);
+    // a fnOS app's agent, not wired yet: the line to run as its user is
+    // the way it's wired at all, so the square is there before it is
+    else if (a.fnos && a.launch && extras.querySelector(".field.launch")) row.append(extras.querySelector(".field.launch"));
     if (start) row.append(startButton(a, start, fieldBtn));
     // Claude Desktop's: which models its own menu lists
     else if (menuFromList(a)) row.append(menuButton(a));
@@ -1727,6 +1738,10 @@ function connectRow(a, row, who, { fields, extras, fieldBtn, sw, kind }) {
     if (!a.wired && a.isolated) row.append(isoLazy("desktopTwinBtn", a));
     row.append(sw);
   } else if (kind === "empty") {
+    // a fnOS app's agent is wired by a line run as its user on the NAS,
+    // not by magpie (agent/fnos.go), and that needs no provider added
+    // first: the square is its one control, before the provider's add
+    if (a.fnos && a.launch && extras.querySelector(".field.launch")) row.append(extras.querySelector(".field.launch"));
     const add = el("button", "ag-add", t("Add a provider"));
     add.type = "button";
     add.onclick = (e) => { e.stopPropagation(); addProviderFromAgents(); };
@@ -1984,9 +1999,12 @@ function guideCard(g) {
       b.dataset.id = a.id;
       b.append(icon(a.icon), el("span", "", a.name));
       const ready = connectKind(a) === "ok";
-      b.disabled = !ready || !!guideBusy;
+      // a fnOS app's agent is wired by a line to run on the NAS, which the
+      // chip gives, so it is ready with no provider added
+      const fnosLine = a.fnos && !!a.launch;
+      b.disabled = (!ready && !fnosLine) || !!guideBusy;
       b.classList.toggle("busy", guideBusy === a.id);
-      b.title = ready ? t("Switch on and {agent}'s model list gets magpie's models", { agent: a.name }) : t("Add a key or a subscription first; then there are models to connect");
+      b.title = fnosLine ? t("{agent} keeps its config as its own user on fnOS · click for the line that points it at magpie, to run on the NAS", { agent: a.name }) : ready ? t("Switch on and {agent}'s model list gets magpie's models", { agent: a.name }) : t("Add a key or a subscription first; then there are models to connect");
       b.onclick = (e) => { e.stopPropagation(); guideConnect(a, e); };
       chips.append(b);
     }
@@ -2053,6 +2071,9 @@ function guideRedraw() {
 
 async function guideConnect(a, ev) {
   if (guideBusy) return;
+  // a fnOS app's agent: the line to run as its user on the NAS, which
+  // is how it's wired at all (its config is that user's alone)
+  if (a.fnos && a.launch) { explainFnos(a); return; }
   guideBusy = a.id;
   guideRedraw();
   try {
@@ -2513,8 +2534,16 @@ function connectPanel(a, { fields, fieldBtn }) {
     // a fnOS app's agent: the line runs on the NAS as the app's user, and
     // is how it's connected at all (its config is that user's alone)
     if (a.fnos) {
-      cp.onclick = () => copy(a.launch, t("Lines for the NAS"), null, t("Copied — paste them in {app}'s own terminal on fnOS, and {name} asks magpie from then on", { app: a.id.split("@fnos:")[1] || "the app", name: a.name }));
+      cp.onclick = () => copy(a.adminLaunch ? a.launch + "\n# as an administrator, from any shell on the NAS:\n" + a.adminLaunch : a.launch, t("Lines for the NAS"), null, t("Copied — paste them in {app}'s own terminal on fnOS, or run the administrator's line from any shell on the NAS, and {name} asks magpie from then on", { app: a.id.split("@fnos:")[1] || "the app", name: a.name }));
       kv(t("In {app}'s terminal", { app: a.id.split("@fnos:")[1] || "the app" }), line(code(a.launch), cp));
+      // fnOS's apps log in with nologin shells: an administrator's own
+      // line, with the user's env spelled, runs from any shell
+      if (a.adminLaunch) {
+        const cpa = el("button", "ag-quiet", t("Copy"));
+        cpa.type = "button";
+        cpa.onclick = () => copy(a.adminLaunch, t("Administrator's line"), null, t("Copied — run it in an administrator's shell on the NAS"));
+        kv(t("From any shell, as an administrator"), line(code(a.adminLaunch), cpa));
+      }
       const how = el("div", "sub");
       how.textContent = t("{name} runs as its own user on fnOS, and its config is that user's alone — magpie can't write it from here. These are Hermes's own config commands (what its `hermes model` picker writes for a custom endpoint); run them in {app}'s terminal, where its hermes is on PATH. The key is stored the way Hermes stores secrets (a reference into its .env, which the app's wrapper keeps across restarts). The model is the catalog's first — change it there after.", { name: a.name, app: a.id.split("@fnos:")[1] || "the app" });
       kv(t("Why not here"), how);

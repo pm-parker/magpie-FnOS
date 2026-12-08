@@ -139,15 +139,48 @@ func fnosHermes(a fnosAgent, home string) *Agent {
 	// connecting writes the file, which on a stock fnOS is the app's
 	// user's alone: said so, with the line to run as that user
 	ag.connectHook = func() (Connection, error) { return fnosConnect(ag) }
-	ag.fnos = &fnosInfo{app: a.app, config: ag.Path}
+	ag.fnos = &fnosInfo{app: a.app, config: ag.Path, home: home}
 	return ag
 }
 
 // fnosInfo is what the page shows of an agent that is a fnOS app: the
-// app center's name of it and its config's place.
+// app center's name of it, its config's place, and the home the app's
+// user runs with (for the administrator's line).
 type fnosInfo struct {
 	app    string
 	config string
+	home   string
+}
+
+// Fnos is the agent's fnOS info: the app's name, its config's place and
+// its user's home, for the gui to build the administrator's line. nil
+// when the agent is not a fnOS app's.
+func (a *Agent) Fnos() *fnosInfo { return a.fnos }
+
+// AdminLine is the launch line an administrator runs as is, from any
+// shell on the NAS: fnOS's apps log in with nologin shells, so "run as
+// the app's user" is a sudo with its env — the app's home, its Hermes
+// home, and its runtime's python, which is where trim.hermes ships the
+// CLI's interpreter (runtime/python/bin/python.real under @appcenter).
+// "" when the app's layout isn't Hermes's; the page leaves it out then,
+// and the launch line alone stands.
+func (f *fnosInfo) AdminLine(launch string) string {
+	runtime := fnosRuntimeOf(f.app)
+	if runtime == "" {
+		return ""
+	}
+	return "sudo -u " + f.app + " env HOME=" + f.home + " HERMES_HOME=" + f.config + " " + runtime + " -m hermes_cli.main " + strings.TrimPrefix(launch, "hermes ")
+}
+
+// fnosRuntimeOf names the python that runs the app's CLI, probed where
+// trim.hermes ships it; "" elsewhere.
+func fnosRuntimeOf(app string) string {
+	for _, vol := range fnosVolumes() {
+		if p := filepath.Join(vol, "@appcenter", app, "runtime", "python", "bin", "python.real"); isFile(p) {
+			return p
+		}
+	}
+	return ""
 }
 
 // fnosAgentsList is every fnOS agent installed, as All lists them.
@@ -224,11 +257,13 @@ func fnosFirstModel() string {
 // FnosOtherUserError is a change to a fnOS app's agent that magpie
 // can't make: the app's config is its own user's, 0700, and magpie's
 // user isn't that one. Line is the command to run instead, as the app's
-// user, which makes the same change in the app's own words.
+// user; Admin, the same with sudo and the user's env spelled out, for an
+// administrator's shell on the NAS (the app's user logs in with nologin).
 type FnosOtherUserError struct {
-	App  string
-	Line string
-	Err  error
+	App   string
+	Line  string
+	Admin string
+	Err   error
 }
 
 func (e *FnosOtherUserError) Error() string {
@@ -241,7 +276,7 @@ func (e *FnosOtherUserError) Error() string {
 // run as the app's user, not the bare permission denied.
 func fnosConnect(a *Agent) (Connection, error) {
 	if a.fnos != nil && !fnosWritable(a.Path) {
-		return Connection{}, &FnosOtherUserError{App: a.fnos.app, Line: FnosLaunch(a), Err: errNotYours}
+		return Connection{}, &FnosOtherUserError{App: a.fnos.app, Line: FnosLaunch(a), Admin: a.fnos.AdminLine(FnosLaunch(a)), Err: errNotYours}
 	}
 	return a.connect()
 }
