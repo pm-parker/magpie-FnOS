@@ -81,13 +81,15 @@ magpie 的 Agents 页在飞牛上多了一组：**同机安装的 Agent 类应�
 
 **为什么不是一键 Connect**：飞牛每个应用是独立系统用户，配置目录 `0700`。magpie（`magpie` 用户）读不到也写不了 Hermes 的 `config.yaml`——这是飞牛的隔离模型，不是 bug。所以接入方式是：
 
-1. Agents 页 Hermes 行有一个 **Launch 方块**（复制按钮），展开后 "On the NAS, as its user" 显示完整命令：
+1. Agents 页 Hermes 行有一个 **Launch 方块**（复制按钮），展开后 "In trim.hermes's terminal" 显示四条命令（Hermes 自己的 `config set`，和它交互式 `hermes model` 为自定义端点写的是同一组键）：
    ```
-   hermes model set custom --base-url http://127.0.0.1:3425/v1 --api-key <key> --model magpie/<模型>
+   hermes config set model.provider custom && hermes config set model.base_url http://127.0.0.1:3425/v1 && hermes config set model.api_key magpie-hermes && hermes config set model.default magpie/<模型>
    ```
-   key 是为它自动建的网关 key（名字里带 `hermes-fnos`），模型取目录里的第一个。
-2. 用户在 NAS 上以 `trim.hermes` 身份跑这一条——Hermes 自己的 Web 终端，或管理员 `runuser -u trim.hermes -- <命令>`。之后 Hermes 的请求就走 magpie。
+   key 是 `TokenFor("hermes")`——网关按 agent 名归档用量；模型取目录里的第一个。
+2. 用户在飞牛 **Hermes 应用页面自带的终端**里粘贴（那里 `hermes` 在 PATH）。Hermes 的 `config set` 会把 key 存成 `${HERMES_MODEL_API_KEY}` 引用写进 `.env`——而飞牛 Hermes 的 wrapper 启动时只**合并** `.env` 不覆盖（真机验证过：追加的行重启后保留）。
 3. 页面上的 Connect 按钮仍会出现，点击弹对话框解释原因并给同一个复制按钮（`explainFnos`），服务端 `Connect()` 返回 `FnosOtherUserError`（含命令），不会是裸 `permission denied`。
+
+**注意**：飞牛版 Hermes 0.23.2 的 `config.yaml` 是 **JSON**（`_managed_by: trim.hermes`），没有 upstream 的 `providers.*` 节，也没有 `hermes model set` 子命令——所以 magpie 对 upstream Hermes 的 `hermesPut` 在这里不适用，fnOS 走它自己的 `config set` 路径。
 
 如果管理员把 `magpie` 用户加进了 `trim.hermes` 组且目录给了组写权限，`fnosWritable` 会识别，Connect 就直接写文件——和普通 agent 一样。
 

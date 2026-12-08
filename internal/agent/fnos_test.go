@@ -97,9 +97,11 @@ func TestFnosAgentsAreBuiltins(t *testing.T) {
 	}
 }
 
-// The Launch line is Hermes's own command, with the gateway at the NAS's
-// loopback, a key that names Hermes, and a model of the catalog; and
-// nothing for an agent that isn't a fnOS app's.
+// The Launch line is Hermes's own config commands — what its `hermes
+// model` picker writes for a custom endpoint (hermes_cli/auth.py reads
+// model.provider, base_url, api_key and default) — with the gateway at
+// the NAS's loopback, a key that names Hermes, and a model of the
+// catalog; and nothing for an agent that isn't a fnOS app's.
 func TestFnosLaunchIsHermesOwnLine(t *testing.T) {
 	fnosBox(t, "trim.hermes")
 	h := fnosAgentIn(fnosAgentsList(), "hermes@fnos:trim.hermes")
@@ -108,14 +110,25 @@ func TestFnosLaunchIsHermesOwnLine(t *testing.T) {
 	}
 	FnosCatalog([]string{"openai/gpt-4o", "anthropic/claude-sonnet-4-5"})
 	line := FnosLaunch(h)
-	if !strings.HasPrefix(line, "hermes model set custom --base-url http://127.0.0.1:") {
-		t.Errorf("the line doesn't start as Hermes's own, at the loopback: %q", line)
+	for _, want := range []string{
+		"hermes config set model.provider custom",
+		"hermes config set model.base_url http://127.0.0.1:",
+		"hermes config set model.api-key ",
+		"hermes config set model.default magpie/openai/gpt-4o",
+	} {
+		if want == "hermes config set model.api-key " {
+			// the key is agentKeyAt's: Token + "-hermes" at the loopback
+			if !strings.Contains(line, "model.api_key ") || strings.Contains(line, "model.api_key  ") {
+				t.Errorf("the line's key is missing: %q", line)
+			}
+			continue
+		}
+		if !strings.Contains(line, want) {
+			t.Errorf("the line lacks %q: %q", want, line)
+		}
 	}
-	if !strings.Contains(line, "--model magpie/openai/gpt-4o") {
-		t.Errorf("the line doesn't name the catalog's first model: %q", line)
-	}
-	if !strings.Contains(line, "--api-key ") || strings.Contains(line, "--api-key  ") {
-		t.Errorf("the line's key is missing: %q", line)
+	if n := strings.Count(line, " && "); n != 3 {
+		t.Errorf("%d && in the line, not 3: %q", n, line)
 	}
 	if FnosLaunch(&Agent{ID: "hermes"}) != "" {
 		t.Error("a line for a Hermes that isn't a fnOS app's")
@@ -125,7 +138,7 @@ func TestFnosLaunchIsHermesOwnLine(t *testing.T) {
 	}
 	// the catalog empty: a model to edit
 	FnosCatalog(nil)
-	if line = FnosLaunch(h); !strings.Contains(line, "--model magpie/") {
+	if line = FnosLaunch(h); !strings.Contains(line, "model.default magpie/") {
 		t.Errorf("no model in the line with the catalog empty: %q", line)
 	}
 }
@@ -182,7 +195,7 @@ func TestFnosConnectSaysWhoseItIs(t *testing.T) {
 	if !errors.As(err, &other) {
 		t.Fatalf("not the fnOS error on a folder magpie can't open: %T %v", err, err)
 	}
-	if !strings.Contains(err.Error(), "runuser -u trim.hermes") || !strings.Contains(err.Error(), "hermes model set custom") {
+	if !strings.Contains(err.Error(), "as trim.hermes's user") || !strings.Contains(err.Error(), "hermes config set model.provider custom") {
 		t.Errorf("the error doesn't say the line to run: %q", err.Error())
 	}
 	// Disconnect of one not connected has nothing to undo, closed or not

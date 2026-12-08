@@ -184,7 +184,21 @@ func FnosLaunch(a *Agent) string {
 	}
 	gw := gateway.URL()
 	model := "magpie/" + fnosFirstModel()
-	return "hermes model set custom --base-url " + gw + "/v1 --api-key " + agentKeyAt("hermes", gw) + " --model " + model
+	// Hermes's own config command, four keys of its model section — the
+	// same ones its interactive `hermes model` writes for a custom
+	// endpoint (hermes_cli/auth.py reads model.provider, base_url,
+	// api_key and default). Its config set stores the key as a reference
+	// into .env (HERMES_MODEL_API_KEY), which is where Hermes keeps
+	// secrets; on fnOS the wrapper merges .env on start and keeps what's
+	// there, so the key survives restarts. The keys are joined with &&
+	// so a failure stops the rest.
+	key := agentKeyAt("hermes", gw)
+	return strings.Join([]string{
+		"hermes config set model.provider custom",
+		"hermes config set model.base_url " + gw + "/v1",
+		"hermes config set model.api_key " + key,
+		"hermes config set model.default " + model,
+	}, " && ")
 }
 
 // fnosFirstModel is the catalog's first model, for the line's default;
@@ -214,7 +228,7 @@ type FnosOtherUserError struct {
 }
 
 func (e *FnosOtherUserError) Error() string {
-	return e.App + " keeps its config as its own user on fnOS, which magpie's user can't open (" + e.Err.Error() + "). Run this on the NAS as " + e.App + "'s user — its terminal in the app's page, or `runuser -u " + e.App + " -- ` before it as an administrator — and it puts magpie's gateway in " + e.App + "'s config the same way:\n\n" + e.Line
+	return e.App + " keeps its config as its own user on fnOS, which magpie's user can't open (" + e.Err.Error() + "). Run this as " + e.App + "'s user, in its own terminal on fnOS (where its hermes is on PATH), and it puts magpie's gateway in " + e.App + "'s config the same way:\n\n" + e.Line
 }
 
 // fnosConnect is a.connect for a fnOS app's agent: the same, when the
