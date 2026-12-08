@@ -1162,6 +1162,8 @@ function explainFnos(a, err) {
   const cp = el("button", "text primary", t("Copy the lines"));
   cp.type = "button";
   cp.onclick = (e) => { e.stopPropagation(); copy(a.adminLaunch ? a.launch + "\n# as an administrator, from any shell on the NAS:\n" + a.adminLaunch : a.launch, t("Line for the NAS"), null, t("Copied — run it on the NAS as {app}'s user", { app: app || "the app" })); };
+  const code = (s) => el("code", "ag-code", s);
+  const line = (...parts) => { const l = el("div", "ag-vl"); l.append(...parts); return l; };
   ed.append(line(code(a.launch), cp));
   // the same with sudo and the user's env spelled out: fnOS's apps log in
   // with nologin shells, so "as the app's user" needs this, spelled

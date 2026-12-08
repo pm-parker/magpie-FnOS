@@ -169,7 +169,9 @@ func (f *fnosInfo) AdminLine(launch string) string {
 	if runtime == "" {
 		return ""
 	}
-	return "sudo -u " + f.app + " env HOME=" + f.home + " HERMES_HOME=" + f.config + " " + runtime + " -m hermes_cli.main " + strings.TrimPrefix(launch, "hermes ")
+	// HERMES_HOME is the hermes folder, not the config.yaml inside it
+	home := filepath.Dir(f.config)
+	return "sudo -u " + f.app + " env HOME=" + f.home + " HERMES_HOME=" + home + " " + runtime + " -m hermes_cli.main " + strings.TrimPrefix(launch, "hermes ")
 }
 
 // fnosRuntimeOf names the python that runs the app's CLI, probed where
