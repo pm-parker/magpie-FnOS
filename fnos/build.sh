@@ -71,6 +71,13 @@ for arch in "$PKG"/app/bin/*; do
   chmod 755 "$arch/magpie"; ls -l "$arch/magpie"
 done
 
+# The manifest and the cmd scripts are edited in place below, so the tree
+# is put back on the way out, build or no build: a manifest left at the
+# built version is a dirty tree, and the next describe says -dirty.
+MANIFEST_ORIG="$(cat "$PKG/manifest")"
+restore_tree() { printf '%s\n' "$MANIFEST_ORIG" > "$PKG/manifest"; chmod 755 "$PKG/cmd/"* 2>/dev/null; }
+trap restore_tree EXIT
+
 # the manifest names the semver built; the exact git describe goes in the
 # changelog, and the one arch built when one was. Check the result, not
 # the sed: the app center takes a same-version package as already
@@ -78,7 +85,7 @@ done
 # package no one can upgrade to.
 sed -i "s/^version=.*/version=$VERSION/" "$PKG/manifest"
 sed -i "s|^changelog=.*|changelog=fnOS build $DESCRIBE.|" "$PKG/manifest"
-case "$(sed -n 's/^version=//p' "$PKG/manifest")" in
+case "$(sed -n 's/^version[[:space:]]*= *//p' "$PKG/manifest")" in
   "$VERSION") ;;
   *) echo "build.sh: manifest version is not $VERSION" >&2; exit 1 ;;
 esac
