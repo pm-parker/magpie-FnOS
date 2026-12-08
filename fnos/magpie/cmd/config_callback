@@ -4,16 +4,15 @@
 # Persist the config wizard's gateway-listen choice where cmd/main reads
 # it, then stop the app so fnOS restarts it onto the new setting. Like
 # install_callback, this never fails the flow: the listen file is a
-# preference, not a precondition.
-set -u
-LISTEN_FILE="${TRIM_APPCONF}/gateway-listen"
-mkdir -p "${TRIM_APPCONF}" 2>/dev/null
+# preference, not a precondition. No set -u, every variable defaulted.
+PKGETC="${TRIM_PKGETC:-/var/apps/magpie/etc}"
+LOG="${TRIM_TEMP_LOGFILE:-/dev/null}"
+LISTEN_FILE="$PKGETC/gateway-listen"
+mkdir -p "$PKGETC" 2>/dev/null
 case "${wizard_gateway_listen:-local}" in
   lan) value=lan ;;
   *)   value=local ;;
 esac
-echo "$value" > "$LISTEN_FILE" 2>>"$TRIM_TEMP_LOGFILE" || {
-  echo "config_callback: cannot write $LISTEN_FILE" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
-}
+echo "$value" > "$LISTEN_FILE" 2>/dev/null || echo "config_callback: cannot write $LISTEN_FILE" >> "$LOG" 2>/dev/null
 "$(dirname "$0")/main" stop
 exit 0

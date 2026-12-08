@@ -9,24 +9,23 @@
 # This script never fails the install: fnOS rolls the whole package back
 # when a callback exits non-zero, and a gateway-listen file not written
 # is nothing to roll back for — cmd/main defaults to loopback without it,
-# and cmd/main start is where a real failure reports itself.
-set -u
-ok=0
-LISTEN_FILE="${TRIM_APPCONF}/gateway-listen"
-for d in "${TRIM_APPCONF}" "${TRIM_PKGVAR}/log" "${TRIM_PKGVAR}/config" \
-  "${TRIM_PKGVAR}/cache" "${TRIM_PKGVAR}/data" "${TRIM_PKGVAR}/state" \
-  "${TRIM_PKGTMP}" "${TRIM_PKGHOME}"; do
-  if ! mkdir -p "$d" 2>>"$TRIM_TEMP_LOGFILE"; then
-    echo "install_callback: mkdir failed: $d" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
-    ok=1
-  fi
+# and cmd/main start is where a real failure reports itself. Every
+# variable carries a default, and nothing runs under set -u: a missing
+# variable must not be the reason an install dies with no explanation.
+PKGETC="${TRIM_PKGETC:-/var/apps/magpie/etc}"
+PKGVAR="${TRIM_PKGVAR:-/var/apps/magpie/var}"
+PKGTMP="${TRIM_PKGTMP:-/var/apps/magpie/tmp}"
+PKGHOME="${TRIM_PKGHOME:-/var/apps/magpie/home}"
+LOG="${TRIM_TEMP_LOGFILE:-/dev/null}"
+note() { echo "install_callback: $*" >> "$LOG" 2>/dev/null || true; }
+LISTEN_FILE="$PKGETC/gateway-listen"
+for d in "$PKGETC" "$PKGVAR/log" "$PKGVAR/config" "$PKGVAR/cache" \
+  "$PKGVAR/data" "$PKGVAR/state" "$PKGTMP" "$PKGHOME"; do
+  mkdir -p "$d" 2>/dev/null || note "mkdir failed: $d"
 done
 case "${wizard_gateway_listen:-local}" in
   lan) value=lan ;;
   *)   value=local ;;
 esac
-if ! echo "$value" > "$LISTEN_FILE" 2>>"$TRIM_TEMP_LOGFILE"; then
-  echo "install_callback: cannot write $LISTEN_FILE (gateway stays loopback)" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
-  ok=1
-fi
+echo "$value" > "$LISTEN_FILE" 2>/dev/null || note "cannot write $LISTEN_FILE (gateway stays loopback)"
 exit 0

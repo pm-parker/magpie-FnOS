@@ -17,7 +17,7 @@ GATEWAY_PREFIX="/app/magpie"
 # the network (0.0.0.0), which other machines on the LAN reach — with a
 # gateway key, once "Share on local network" is on in the page's settings.
 GATEWAY_ADDR="127.0.0.1:3425"
-LISTEN_FILE="${TRIM_APPCONF}/gateway-listen"
+LISTEN_FILE="${TRIM_PKGETC}/gateway-listen"
 if [ -f "$LISTEN_FILE" ]; then
   case "$(cat "$LISTEN_FILE" 2>/dev/null)" in
     lan) GATEWAY_ADDR="0.0.0.0:3425" ;;

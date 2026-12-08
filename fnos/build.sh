@@ -72,7 +72,9 @@ if [ "$(echo $ARCHES | wc -w)" = 1 ]; then
 else
   sed -i "s/^platform=.*/platform=all/" "$PKG/manifest"
 fi
-chmod 755 "$PKG/cmd/"*
+# fnOS strips the exec bit itself when it installs (official template ships cmd/* as 644);
+# a 755 script in the package trips its "perm execute" check (10238). Leave them 644.
+chmod 644 "$PKG/cmd/"*
 
 mkdir -p "$DIST"
 command -v fnpack >/dev/null || {
