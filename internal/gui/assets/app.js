@@ -2072,6 +2072,9 @@ async function guideConnect(a, ev) {
       openAgentModels(a, chip, ev);
       return;
     }
+    // a fnOS app's agent: why not, and the line to run on the NAS instead
+    // — same as the row's switch (connectNow)
+    if (a.fnos && a.launch) { explainFnos(a, err); return; }
     status(t(err.message), "err");
   }
 }
