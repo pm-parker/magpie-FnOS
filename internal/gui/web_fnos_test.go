@@ -89,6 +89,37 @@ func TestFnosSignInOpensThePage(t *testing.T) {
 	open("its script", "GET", "/app/magpie/boot.js", over(fnosSignedIn, "Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "no-cors", "Sec-Fetch-Dest", "script")...)
 }
 
+// The NAS on its plain HTTP address (http://nas:5666): a browser sends no
+// Sec-Fetch-Site on an insecure origin, and the page opens all the same —
+// the gateway's account is the sign-in — with the Origin naming the NAS
+// when there is one, as a fetch of the page's own sends. Seen on a NAS:
+// the desktop opened magpie to its sign-in page, over HTTP, for this.
+func TestFnosSignInOverPlainHTTP(t *testing.T) {
+	fnosHome(t)
+	var reached bool
+	h := fnosBox(t, &reached)
+	open := func(name, method, target string, hdr ...string) {
+		t.Helper()
+		reached = false
+		w := fnosCall(t, h, method, target, hdr...)
+		if w.Code != http.StatusTeapot || !reached {
+			t.Errorf("%s: %d, reached %v: %s", name, w.Code, reached, w.Body)
+		}
+	}
+	// no Sec-Fetch-Site at all, as Chrome sends it on http://
+	open("the page, navigated", "GET", "/app/magpie/", over(fnosSignedIn, "Accept", "text/html,application/xhtml+xml", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document")...)
+	open("its API, read", "GET", "/app/magpie/api/settings", fnosSignedIn...)
+	// the page's own fetch names the NAS as Origin, in either scheme
+	open("its API, written, Origin the NAS", "POST", "/app/magpie/api/settings", over(fnosSignedIn, "Origin", "http://nas.local")...)
+	open("its API, read, Origin the NAS behind HTTPS", "GET", "/app/magpie/api/settings", over(fnosSignedIn, "Origin", "https://nas.local")...)
+	// a Sec-Fetch-Site that is sent is read as before: another site's page
+	reached = false
+	w := fnosCall(t, h, "GET", "/app/magpie/api/settings", over(fnosSignedIn, "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "cors", "Sec-Fetch-Dest", "empty")...)
+	if w.Code != http.StatusUnauthorized || reached {
+		t.Errorf("cross-site with the header sent: %d, reached %v", w.Code, reached)
+	}
+}
+
 // Only the NAS's administrators get in by its sign-in, from the gateway on
 // the app's socket: a request that came another way (a TCP peer, which the
 // package's settings never serve), one with no account, an ordinary
@@ -117,6 +148,10 @@ func TestFnosSignInTurnsAway(t *testing.T) {
 	refused("a role the gateway doesn't send", "GET", "/app/magpie/api/settings", fnosGateway, over(fnosAPI, "X-Trim-Userid", "1001", "X-Trim-Isadmin", "1", "X-Trim-Username", "guest")...)
 	refused("no name", "GET", "/app/magpie/api/settings", fnosGateway, over(fnosAPI, "X-Trim-Userid", "1000", "X-Trim-Isadmin", "true")...)
 	refused("a TCP peer with the headers", "GET", "/app/magpie/api/settings", "127.0.0.1:5555", over(fnosSignedIn, fnosAPI...)...)
+	// over plain HTTP the browser names no Sec-Fetch-Site, and an Origin of
+	// another page is then the one thing that says it was asked for: refused
+	refused("another page over plain HTTP", "GET", "/app/magpie/api/settings", fnosGateway, over(fnosSignedIn, "Origin", "https://evil.example")...)
+	refused("another page's navigation over plain HTTP", "GET", "/app/magpie/", fnosGateway, over(fnosSignedIn, "Accept", "text/html", "Origin", "https://evil.example")...)
 	// the uid named twice
 	reached = false
 	r := httptest.NewRequest("GET", "/app/magpie/api/settings", nil)

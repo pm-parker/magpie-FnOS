@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -75,7 +76,39 @@ func fnosSignIn(r *http.Request) (why, short string) {
 	case name == "":
 		return fmt.Sprintf("The NAS's gateway sent the account's uid (%s) but not its name (X-Trim-Username), which it puts on every request it forwards.", uid), "no X-Trim-Username sent"
 	}
+	return fnosFetched(r)
+}
+
+// fnosFetched is boxFetched for a NAS reached over plain HTTP: a browser
+// sends no Sec-Fetch-Site on an insecure origin (Chrome on http://nas:5666
+// leaves it out), so an empty one is not an old browser but the NAS's
+// own address, and the gateway's account is the sign-in. The page's own
+// API check (ownPageCheck) reads it the same way: with no Sec-Fetch-Site,
+// an Origin that is absent or names the request's own Host is the page's
+// own; any other is turned away, as before.
+func fnosFetched(r *http.Request) (why, short string) {
+	if r.Header.Get("Sec-Fetch-Site") == "" {
+		if o := r.Header.Get("Origin"); o != "" && !ownOrigin(r, o) {
+			return "Another page (Origin " + o + ") asked for this over the NAS's plain HTTP, where the browser names no Sec-Fetch-Site; the page's own asks name the NAS itself.", "asked by another page (" + o + ")"
+		}
+		return "", ""
+	}
 	return boxFetched(r)
+}
+
+// ownOrigin says the Origin header o names the request's own host, as the
+// page's own requests do (scheme aside: the gateway is HTTP, a proxy may
+// be HTTPS).
+func ownOrigin(r *http.Request, o string) bool {
+	u, err := url.Parse(o)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	h := r.Host
+	if i := strings.Index(h, "/"); i >= 0 {
+		h = h[:i]
+	}
+	return strings.EqualFold(u.Host, h)
 }
 
 // fnosAccount is how a sign-in's refusal names the account: its name when
