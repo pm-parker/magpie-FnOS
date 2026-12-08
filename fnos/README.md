@@ -120,3 +120,14 @@ magpie: MAGPIE_WEB_SIGN_IN is "fnos"; it takes lazycat, or nothing for the key a
   1. **Tailscale**（推荐）：NAS 和外网设备组网后调 `http://<NAS的tailnet IP>:3425`；在 magpie 的 allow list 里加 tailnet 网段，或开「共享到局域网」+ key
   2. **SSH 隧道**：`ssh -L 3425:127.0.0.1:3425 user@nas`，外面照常调 `http://127.0.0.1:3425`
   3. **反向代理 + DDNS + HTTPS**：fnOS 上用 Nginx/Lucky 把 `https://api.你的域名/v1` 反代到 `127.0.0.1:3425`（走这条必须开「共享到局域网」+ key，因为代理进来的请求被视为远程）
+
+## 踩过的坑（避免重犯）
+
+**fnOS 的环境变量名以真机为准，不要凭印象。** 真机 `install_init` 里 `env | grep TRIM_` 给出的完整集合是：
+`TRIM_APPDEST / TRIM_APPDEST_VOL / TRIM_APPNAME / TRIM_APPVER / TRIM_APP_STATUS / TRIM_DATA_ACCESSIBLE_PATHS / TRIM_DATA_SHARE_PATHS / TRIM_GID / TRIM_GROUPNAME / TRIM_KERNEL_VERSION / TRIM_PKGETC / TRIM_PKGHOME / TRIM_PKGINST_TEMP_DIR / TRIM_PKGMETA / TRIM_PKGTMP / TRIM_PKGVAR / TRIM_RUN_GID / TRIM_RUN_GROUPNAME / TRIM_RUN_UID / TRIM_RUN_USERNAME / TRIM_SERVICE_PORT / TRIM_SYS_ARCH / TRIM_TEMP_LOGFILE / TRIM_UID / TRIM_USERNAME`。
+
+**配置目录是 `TRIM_PKGETC`，没有 `TRIM_APPCONF`。** 曾因用了 `TRIM_APPCONF` + `set -u`，脚本在第一行就以「unbound variable」退出 1，没来得及写 `TRIM_TEMP_LOGFILE`，应用中心因此只显示「执行脚本出错且原因未知」（错误码 10238、text 为空）并回滚安装。
+
+**生命周期脚本不要用 `set -u`**，每个变量给默认值，`install_callback` / `config_callback` 一律 `exit 0`——真正的失败留给 `cmd/main start` 报告，那时才有完整的日志可看。
+
+排查方法：`install_init` 里 `env | grep -E '^(TRIM_|wizard_)' > /tmp/x.env` 打出来看。
