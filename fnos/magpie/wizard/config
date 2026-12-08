@@ -1,0 +1,21 @@
+[
+  {
+    "stepTitle": "网关监听范围",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "修改后应用会自动重启以生效。管理页面不受影响，始终走飞牛统一网关。"
+      },
+      {
+        "type": "select",
+        "field": "wizard_gateway_listen",
+        "label": "API 网关监听",
+        "initValue": "local",
+        "options": [
+          { "label": "仅本机 (127.0.0.1) — 只有 NAS 本机上的工具可用", "value": "local" },
+          { "label": "局域网 (0.0.0.0) — 局域网内其他设备可用，需在应用内开启共享并使用网关密钥", "value": "lan" }
+        ]
+      }
+    ]
+  }
+]

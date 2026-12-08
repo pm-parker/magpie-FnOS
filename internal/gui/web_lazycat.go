@@ -1,12 +1,15 @@
 package gui
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
+	"strings"
 
 	"github.com/yetone/magpie/internal/gateway"
 )
@@ -46,6 +49,100 @@ import (
 // r in, and a few words of it for the log; "" when it does.
 type boxSignIn func(r *http.Request) (why, short string)
 
+// webPrefix is the path prefix a reverse proxy left on the page's
+// requests (MAGPIE_WEB_PREFIX, "/app/magpie" on a fnOS NAS, whose unified
+// gateway forwards /app/<appname> to the app's socket with the prefix
+// kept): none when it isn't set, which is everywhere else. A request
+// under it is served with the prefix taken off, as the page's routes and
+// the page's scripts take it (base, boot.js); its redirects and links
+// name the page under the prefix again. A request not under it is
+// answered 404: the page has one address, and one alone, so no proxy
+// that forwards the socket's root reaches the page at a second one.
+func webPrefix() string {
+	p := strings.TrimSpace(os.Getenv("MAGPIE_WEB_PREFIX"))
+	if p == "" || p == "/" {
+		return ""
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return strings.TrimRight(p, "/")
+}
+
+// underPrefix takes the prefix off the request's path (webPrefix),
+// answers the request itself when it is a redirect to put the prefix back
+// on, and serves next for the rest. It is the outermost wrapper of the
+// page, before the key's cookie is looked at: the page's sign-in form,
+// its 404 and its redirects all name the page under the prefix.
+func underPrefix(next http.Handler) http.Handler {
+	prefix := webPrefix()
+	if prefix == "" {
+		return next
+	}
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == prefix {
+			// /app/magpie → /app/magpie/ so the page's relative links
+			// (icons/favicon.svg) resolve under it
+			http.Redirect(rw, r, prefix+"/", http.StatusMovedPermanently)
+			return
+		}
+		if r.URL.Path != prefix+"/" && !strings.HasPrefix(r.URL.Path, prefix+"/") {
+			http.NotFound(rw, r)
+			return
+		}
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
+		r.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, prefix)
+		if r.URL.Path == "" {
+			r.URL.Path = "/"
+		}
+		p := &prefixWriter{ResponseWriter: rw, prefix: prefix}
+		next.ServeHTTP(p, r)
+	})
+}
+
+// prefixWriter puts the prefix back on the Location of a redirect the
+// page sends: a relative one ("/"), as the page's own sign-in does, and an
+// absolute path ("/?k=…"), which http.Redirect makes of the former. Only
+// Location is rewritten; the page's scripts read the prefix themselves
+// (boot.js's base).
+type prefixWriter struct {
+	http.ResponseWriter
+	prefix string
+}
+
+func (p *prefixWriter) WriteHeader(code int) {
+	if loc := p.Header().Get("Location"); loc != "" && strings.HasPrefix(loc, "/") && !strings.HasPrefix(loc, "//") {
+		if !strings.HasPrefix(loc, p.prefix+"/") && loc != p.prefix {
+			p.Header().Set("Location", p.prefix+loc)
+		}
+	}
+	p.ResponseWriter.WriteHeader(code)
+}
+
+func (p *prefixWriter) Write(b []byte) (int, error) { return p.ResponseWriter.Write(b) }
+
+func (p *prefixWriter) WriteString(s string) (int, error) {
+	if w, ok := p.ResponseWriter.(io.StringWriter); ok {
+		return w.WriteString(s)
+	}
+	return p.ResponseWriter.Write([]byte(s))
+}
+
+func (p *prefixWriter) Flush() {
+	if f, ok := p.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (p *prefixWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if h, ok := p.ResponseWriter.(http.Hijacker); ok {
+		return h.Hijack()
+	}
+	return nil, nil, errors.New("the page doesn't hijack")
+}
+
+func (p *prefixWriter) Unwrap() http.ResponseWriter { return p.ResponseWriter }
+
 // webBoxSignIn is the sign-in MAGPIE_WEB_SIGN_IN names besides the key:
 // none when it is unset, lazyCatSignIn for lazycat. Any other value is an
 // error, and so is lazycat without LAZYCAT_APP_DOMAIN, which LazyCat sets
@@ -62,8 +159,13 @@ func webBoxSignIn() (boxSignIn, error) {
 			return nil, errors.New("MAGPIE_WEB_SIGN_IN=lazycat is for magpie web behind a LazyCat box's ingress, and LAZYCAT_APP_DOMAIN, which LazyCat sets in an app's containers, isn't set to the app's domain: without the ingress, anyone could send the headers it reads")
 		}
 		return lazyCatSignIn, nil
+	case "fnos":
+		if err := fnosOnSocket(); err != nil {
+			return nil, err
+		}
+		return fnosSignIn, nil
 	default:
-		return nil, fmt.Errorf("MAGPIE_WEB_SIGN_IN is %q; it takes lazycat, or nothing for the key alone", v)
+		return nil, fmt.Errorf("MAGPIE_WEB_SIGN_IN is %q; it takes lazycat, fnos, or nothing for the key alone", v)
 	}
 }
 

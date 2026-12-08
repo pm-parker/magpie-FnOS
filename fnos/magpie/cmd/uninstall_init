@@ -1,0 +1,14 @@
+#!/bin/bash
+# Before the package's files are removed: stop magpie, and unless the
+# user asked to keep its data (wizard/uninstall's select, "keep" on
+# default), remove what it wrote under @appdata too — fnOS removes the
+# rest of the package, but the data folder is the app's to decide on.
+set -u
+"$(dirname "$0")/main" stop
+case "${wizard_keep_data:-keep}" in
+  keep|yes|true|1) ;;
+  *)
+    rm -rf "${TRIM_PKGVAR:?}"/* "${TRIM_PKGHOME:?}"/* 2>/dev/null
+    ;;
+esac
+exit 0

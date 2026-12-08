@@ -1,0 +1,6 @@
+#!/bin/bash
+# Magpie on fnOS: before the settings wizard's variables are applied.
+#
+# Nothing to prepare: config_callback reads the wizard's choice and
+# restarts the app if the listen address changed.
+exit 0

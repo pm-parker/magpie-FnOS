@@ -1,0 +1,7 @@
+#!/bin/bash
+# Magpie on fnOS: after the package's files are removed.
+#
+# Nothing to do: uninstall_init already removed (or kept, per the user's
+# choice in the uninstall wizard) the state under @appconf/@appdata, and
+# the system cleans the rest.
+exit 0

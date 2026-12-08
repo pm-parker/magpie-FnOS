@@ -1,0 +1,17 @@
+#!/bin/bash
+# Magpie on fnOS: after the package's files are in place.
+#
+# Persist the install wizard's gateway-listen choice where cmd/main reads
+# it (fnOS puts wizard_ variables in the environment of this script only),
+# then make sure every data directory exists with the package user's own
+# hands, so first start finds its paths ready.
+set -u
+LISTEN_FILE="${TRIM_APPCONF}/gateway-listen"
+mkdir -p "${TRIM_APPCONF}" "${TRIM_PKGVAR}/log" "${TRIM_PKGVAR}/config" \
+  "${TRIM_PKGVAR}/cache" "${TRIM_PKGVAR}/data" "${TRIM_PKGVAR}/state" \
+  "${TRIM_PKGTMP}" "${TRIM_PKGHOME}" 2>/dev/null
+case "${wizard_gateway_listen:-local}" in
+  lan) echo lan > "$LISTEN_FILE" ;;
+  *)   echo local > "$LISTEN_FILE" ;;
+esac
+exit 0

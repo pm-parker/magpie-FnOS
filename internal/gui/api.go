@@ -1458,6 +1458,12 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			if at := ArtifactsAt(); at != "" {
 				boot["artifactWebBase"] = at
 			}
+			// the path prefix a reverse proxy left on the page's requests
+			// (MAGPIE_WEB_PREFIX, "/app/magpie" on a fnOS NAS): the page's
+			// scripts ask /api under it (app.js's base)
+			if p := webPrefix(); p != "" {
+				boot["base"] = p
+			}
 		}
 		// and the version that served the page: a browser's page reloads
 		// once another answers in its place (visamzh on X), as after its

@@ -1,0 +1,14 @@
+appname=magpie
+version=0.1.5917
+display_name=Magpie AI Gateway
+desc=OpenAI-compatible AI gateway: 100+ providers, routing, failover, key management and usage accounting. Runs natively on fnOS (no Docker).
+maintainer=yetone
+maintainer_url=https://github.com/yetone/magpie
+source=thirdparty
+platform=all
+os_min_version=1.1.3100
+install_type=root
+desktop_uidir=ui
+desktop_applaunchname=magpie.main
+ctl_stop=true
+changelog=fnOS build 003ea565e-dirty.

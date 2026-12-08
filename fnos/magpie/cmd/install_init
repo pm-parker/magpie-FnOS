@@ -1,0 +1,8 @@
+#!/bin/bash
+# Magpie on fnOS: before the package's files are put in place.
+#
+# Nothing to prepare: magpie is one static binary and keeps its state in
+# the package's own data directories (@appconf/@appdata), which the system
+# creates for the package's user. Upgrade keeps them; nothing to migrate —
+# magpie reads its older state itself.
+exit 0

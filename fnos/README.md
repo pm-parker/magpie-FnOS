@@ -1,0 +1,122 @@
+# Magpie for 飞牛 fnOS
+
+把 [Magpie](https://github.com/yetone/magpie)（OpenAI 兼容 AI 网关：100+ 供应商、路由、故障转移、密钥管理、用量统计）打包为**原生飞牛 fnOS 应用**——不用 Docker。
+
+## 它是怎么工作的
+
+```
+浏览器 ──> fnOS 统一网关 (https://<nas>/app/magpie)
+              │ 校验 NAS 登录态（飞牛账号）
+              │ 注入 X-Trim-Userid / X-Trim-Isadmin / X-Trim-Username
+              ▼
+           Unix socket ${TRIM_APPDEST}/app.sock
+              ▼
+           magpie web --gateway（一个进程，两个角色）
+              ├─ 页面: socket 上，fnos 签入（MAGPIE_WEB_SIGN_IN=fnos）
+              └─ 网关: 127.0.0.1:3425（OpenAI 兼容 API，供 NAS 上的
+                 Claude Code / Codex / CLI 等用）
+```
+
+- **免 key 打开**：NAS 的管理员从桌面打开应用即已登录——fnOS 网关校验过飞牛账号，页面信任它（socket 只有网关能拨，包外进程不可写）。普通 fnOS 用户被拒绝（401），magpie 的页面本就只有管理员用。
+- **数据不丢**：全部状态（供应商密钥、路由、用量 SQLite、日志）落在应用数据目录 `@appdata`（脚本把 `XDG_CONFIG_HOME` 等指过去），升级保留，卸载时可选保留或删除（卸载向导的开关）。
+- **无 root 运行**：`config/privilege` 声明 `run-as=package`（专用 magpie 用户），符合上架要求。
+- **双架构**：一个包带 `target/bin/amd64/magpie` 和 `target/bin/arm64/magpie`（`platform=all`），启动脚本按 `TRIM_SYS_ARCH` 选。
+
+## 从源码构建
+
+开发机（任何能跑 Go 1.25+ 的 x86_64/aarch64 Linux/macOS）：
+
+```bash
+# 1. 装 fnpack（打 .fpk 的工具）并导入签名证书
+#    从 https://developer.fnnas.com 下载 fnpack，
+#    开发者中心用 CSR 换证书后：
+#    fnpack cert import -key developer.key -crt developer.crt
+
+# 2. 构建双架构 .fpk（交叉编译，无需真机）
+fnos/build.sh                    # 签名的正式包 → fnos/dist/*.fpk
+fnos/build.sh --nosign           # 本地调试包（不能上架）
+fnos/build.sh --arch amd64       # 只构建一个架构（快速试验）
+
+# 3. 装到 NAS
+scp fnos/dist/magpie_*.fpk nas:
+ssh nas 'sudo appcenter-cli install-fpk magpie_*.fpk'
+```
+
+版本号自动取 `git describe`，写进 manifest。
+
+## 包结构
+
+```
+fnos/magpie/
+├── manifest               # 元数据（platform=all, ctl_stop=true）
+├── ICON.PNG / ICON_256.PNG
+├── app/ui/config          # 桌面入口：统一网关 /app/magpie → app.sock
+│   └── images/            # 入口图标 64/256
+├── target/bin/{amd64,arm64}/magpie   # 构建产物（build.sh 放入）
+├── cmd/
+│   ├── main               # start/stop/status；选架构、设 XDG、起 web --gateway
+│   ├── upgrade_init       # 升级前停进程（幂等）
+│   ├── upgrade_callback   # 无需迁移：magpie 自己读旧数据
+│   └── uninstall_init     # 停进程；按向导选择删/留 @appdata
+├── config/privilege       # run-as=package（magpie 用户）
+├── config/resource        # {}（数据放私有 @appdata，不开共享目录）
+└── wizard/uninstall       # 卸载时问是否保留数据
+```
+
+## fnOS 侧的改动（相对上游 magpie）
+
+都在 `internal/gui/web_fnos.go`（新增）与其测试 `web_fnos_test.go`：
+
+- **`MAGPIE_WEB_SIGN_IN=fnos`**：页面信任 fnOS 网关注入的头。只接受 `X-Trim-Isadmin: true`、非空 uid/name，且**只在 Unix socket 上**（`MAGPIE_WEB_SOCKET`）——TCP 端口上谁都能伪造头，所以 socket 是硬前置。每个头只认一个值，防伪造的双值头。设置 cookie 时给 `Secure; HttpOnly; SameSite=Lax`。
+- **`MAGPIE_WEB_PREFIX=/app/magpie`**：请求进来剥掉前缀、出去（重定向、boot.js 的 `base`）补回前缀——页面在网关的子路径下原样工作。前缀外一律 404。
+- `boot.js` 多了 `"base"` 字段，页面把所有 `/api` 请求发到 `<base>/api` 下。
+- `printWeb`/`StartWeb` 在 socket 模式打印 socket 路径与提示，不打印 key 链接（fnos 模式不走 key），也不自动开浏览器。
+- artifacts 链接（`ArtifactsAt`）在 `MAGPIE_PUBLIC_URL` 下补上网关前缀。
+
+上游的 LazyCat（懒猫微服）接入保持原样；两者互不干扰（靠各自的环境变量区分）。
+
+## 升级方式（重要）
+
+**只走 fpk，禁止 magpie 自更新。** 包内二进制由 `fnpack build` 生成并带上 fnOS 登录态（`MAGPIE_WEB_SIGN_IN=fnos`）；上游发布的二进制不认识这个值，替换后会在启动时直接退出：
+
+```
+magpie: MAGPIE_WEB_SIGN_IN is "fnos"; it takes lazycat, or nothing for the key alone
+```
+
+所以包内 magpie 已把自更新全部关掉（`FnosApp()` 守卫）：
+
+| 入口 | 行为 |
+|---|---|
+| 后台定时检查/自动下载 | 不再发生 |
+| 页面 → 设置 → 检查更新 | 只显示新版本号 + 「用应用中心的 fpk 升级」提示 |
+| 页面 → 升级按钮 / `POST /api/update/install` | 拒绝，不换二进制不重启 |
+| SSH `magpie update` | 报错并指路 fpk |
+
+升级步骤：`fnos/build.sh` 出新包 → 应用中心「安装/升级」选新 `.fpk`（或 `appcenter-cli install-fpk`）。数据在 `@appdata`，升级不丢。
+
+**如果已经被旧版自更新搞坏**（应用无法启动）：重新安装一次当前 `.fpk` 即可——升级会把 `app/bin/<arch>/magpie` 换回包内版本，配置和密钥不动。
+
+## 用起来之后
+
+- 桌面打开 Magpie → 配置供应商、路由，一切存在 NAS 上。
+- SSH 到 NAS 上，任何工具都能用本机网关：
+  `export ANTHROPIC_BASE_URL=http://127.0.0.1:3425`（magpie 会为各 CLI 生成集成命令，页面上有）。
+
+### 网络与远程访问
+
+安装/设置向导里可选 **API 网关监听范围**（存 `@appconf/gateway-listen`，改后应用自动重启）：
+
+| 档位 | 监听 | 谁能用 |
+|---|---|---|
+| 仅本机（默认） | `127.0.0.1:3425` | NAS 本机上的工具（Claude Code、Codex 等） |
+| 局域网 | `0.0.0.0:3425` | 局域网内的其他设备 |
+
+选了局域网后，远程请求还要过 magpie 自己的认证：在页面 → 设置 → 网络与共享打开**「共享到局域网」**（自动生成网关密钥），调用方带 `Authorization: Bearer <网关密钥>`。缺 key 的局域网请求会被 401 拒绝（这是 magpie 内建的安全模型，fnOS 包不绕过它）。
+
+**管理页面 vs API 端口，两条链路分开记：**
+
+- **管理页面**：始终走飞牛统一网关 `/app/magpie`（fnOS 登录态鉴权）。所以 **fn Connect / DDNS 远程打开桌面 → 点 Magpie 图标，天然可用**，无需任何配置。
+- **API 端口 (3425)**：fn Connect 和 fnOS 的 DDNS **只代理网页流量，不转发任意 TCP 端口**。外面的设备要用 API，三选一：
+  1. **Tailscale**（推荐）：NAS 和外网设备组网后调 `http://<NAS的tailnet IP>:3425`；在 magpie 的 allow list 里加 tailnet 网段，或开「共享到局域网」+ key
+  2. **SSH 隧道**：`ssh -L 3425:127.0.0.1:3425 user@nas`，外面照常调 `http://127.0.0.1:3425`
+  3. **反向代理 + DDNS + HTTPS**：fnOS 上用 Nginx/Lucky 把 `https://api.你的域名/v1` 反代到 `127.0.0.1:3425`（走这条必须开「共享到局域网」+ key，因为代理进来的请求被视为远程）

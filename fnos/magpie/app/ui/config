@@ -1,0 +1,17 @@
+{
+  ".url": {
+    "magpie.main": {
+      "title": "Magpie",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/magpie",
+      "gatewaySocket": "app.sock",
+      "url": "/app/magpie",
+      "allUsers": false,
+      "control": {
+        "accessPerm": "readonly"
+      }
+    }
+  }
+}

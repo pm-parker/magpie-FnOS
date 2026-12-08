@@ -148,5 +148,7 @@ func ArtifactsAt() string {
 	if err != nil || pub.Host == "" || (pub.Scheme != "http" && pub.Scheme != "https") {
 		return ""
 	}
-	return strings.TrimRight(pub.String(), "/")
+	// a fnOS app's page is under the gateway's prefix (/app/magpie),
+	// which the address the user named for the gateway lacks
+	return strings.TrimRight(pub.String(), "/") + fnosGatewayPrefix()
 }

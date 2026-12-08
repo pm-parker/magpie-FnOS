@@ -114,7 +114,7 @@ func webCmd(args []string) error {
 		}
 	}
 	printWeb(w)
-	if open {
+	if open && w.Socket == "" {
 		openInBrowser(w.Link)
 	}
 	return w.Wait()
@@ -143,6 +143,13 @@ func answers(addr string) bool {
 
 // printWeb prints where a started page is, and what its link carries.
 func printWeb(w *gui.Web) {
+	if w.Socket != "" {
+		// a fnOS app: the NAS's administrators open the page from its
+		// desktop or app center, through the gateway, signed in to it
+		fmt.Println(green.Render("●"), "magpie web on", bold.Render(w.Socket), muted.Render("(through the NAS's gateway)"))
+		fmt.Println(muted.Render("  the NAS's administrators, signed in to it, open it from the desktop or app center · gateway " + advertisedURL() + " · Ctrl-C to stop"))
+		return
+	}
 	fmt.Println(green.Render("●"), "magpie web on", bold.Render(w.Link))
 	if w.BoxLink != "" {
 		fmt.Println(muted.Render("  the LazyCat box's administrators, signed in to the box, open"), w.BoxLink, muted.Render("without the key"))

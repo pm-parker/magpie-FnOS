@@ -1,0 +1,7 @@
+#!/bin/bash
+# Before the package's files are replaced: the running magpie has the old
+# binary and its socket open, so it is stopped first (fnOS may have done so
+# already; stopping twice is harmless). The data under @appdata stays.
+set -u
+"$(dirname "$0")/main" stop
+exit 0

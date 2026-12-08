@@ -16,6 +16,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -71,9 +72,13 @@ var openOnHost = func(u string) error {
 // administrators open the page at, signed in to the box (BoxLink).
 type Web struct {
 	Addr, Link, BoxLink string
-	key                 string
-	srv                 *http.Server
-	quit                chan struct{}
+	// Socket is the Unix socket the page listens on (MAGPIE_WEB_SOCKET,
+	// a fnOS app's), "" on a TCP port: then the page is reached through
+	// what dials it, and Link is not to be opened.
+	Socket string
+	key    string
+	srv    *http.Server
+	quit   chan struct{}
 }
 
 // webReexec is set when the page's restart to update has put the new
@@ -83,6 +88,44 @@ var webReexec atomic.Bool
 // webRunKey hands a run's own key to the version it restarts into, so the
 // browser's cookie still opens the page (#111).
 const webRunKey = "MAGPIE_WEB_RUNKEY"
+
+// webSocket is the Unix socket `magpie web`'s page listens on when
+// MAGPIE_WEB_SOCKET names one: a fnOS/app's (web_fnos.go), which the NAS's
+// unified gateway dials, leaving the loopback port to the gateway's own
+// clients. "" on a TCP port, as everywhere else.
+func webSocket() string { return strings.TrimSpace(os.Getenv("MAGPIE_WEB_SOCKET")) }
+
+// webListen listens on addr (host:port), or on the Unix socket
+// MAGPIE_WEB_SOCKET names when it does, and errors as net.Listen does.
+// The socket file is the app's own (TRIM_APPDEST), and a magpie starting
+// on the same socket unlinks the old one first, as the previous one is
+// gone: the socket is the app's and the gateway alone dials it.
+func webListen(addr string) (net.Listener, error) {
+	if sock := webSocket(); sock != "" {
+		if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.Remove(sock); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			return nil, err
+		}
+		// the NAS's gateway dials it as root; the app's user owns the file
+		os.Chmod(sock, 0o660)
+		return ln, nil
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		if proc.PortReserved(err) {
+			_, port, _ := net.SplitHostPort(addr)
+			return nil, fmt.Errorf("%w (Windows reserves port %s for Hyper-V, WSL or Docker, so no program can listen there: use another port, %s)", err, port, proc.ReservedFix)
+		}
+		return nil, err
+	}
+	return ln, nil
+}
 
 // StartWeb serves the page on addr (host:port), as the given version of
 // magpie, which keeps itself up to date as the app does. Every request needs the
@@ -109,21 +152,30 @@ func StartWeb(addr, version string) (*Web, error) {
 	if fixed {
 		where += ", or MAGPIE_WEB_KEY"
 	}
-	ln, err := net.Listen("tcp", addr)
+	ln, err := webListen(addr)
 	if err != nil {
-		if proc.PortReserved(err) {
-			_, port, _ := net.SplitHostPort(addr)
-			return nil, fmt.Errorf("%w (Windows reserves port %s for Hyper-V, WSL or Docker, so no program can listen there: use another port, %s)", err, port, proc.ReservedFix)
-		}
 		return nil, err
 	}
 	// with --tls-cert, the page is HTTPS to other computers, as the
 	// gateway is: it carries the settings and keys
 	if ln, err = gateway.ServeTLS(ln); err != nil {
+		ln.Close()
 		return nil, err
 	}
 	w := &Web{Addr: ln.Addr().String(), key: key, quit: make(chan struct{})}
 	host, port, _ := net.SplitHostPort(w.Addr)
+	if webSocket() != "" {
+		// on a Unix socket there is no port: the page is reached through
+		// what dials it (fnOS's gateway, /app/magpie), and the key's link
+		// is the gateway's address, when the package named one
+		host, port = "", ""
+		w.Socket = webSocket()
+		// no link to open: the NAS's gateway serves the page to its
+		// administrators, signed in; the key's link (webLink) is not how
+		// in, so Link stays "" unless the package named a public address
+		// for artifact links (MAGPIE_PUBLIC_URL)
+		w.Link = ""
+	}
 	// artifacts' links name the page's address when it has a public one
 	// (#7665)
 	gateway.SetArtifactsAt(ArtifactsAt())
@@ -138,8 +190,10 @@ func StartWeb(addr, version string) (*Web, error) {
 	if ip := net.ParseIP(host); ip != nil && !ip.IsLoopback() {
 		scheme = gateway.Scheme()
 	}
-	w.Link = scheme + "://" + net.JoinHostPort(host, port) + "/?k=" + url.QueryEscape(key)
-	if box != nil {
+	if w.Socket == "" {
+		w.Link = scheme + "://" + net.JoinHostPort(host, port) + "/?k=" + url.QueryEscape(key)
+	}
+	if box != nil && webSocket() == "" {
 		w.BoxLink = gateway.LazyCatURL() + "/"
 	}
 	w.srv = &http.Server{
@@ -604,7 +658,7 @@ func LANAddrs() []string {
 // routes, judged by the gateway (onePort) and never by box, and the page
 // and its API behind the allow list and the key, or box's sign-in.
 func webServed(port, key, where string, box boxSignIn, page http.Handler) http.Handler {
-	return closesWhenDraining(onePort(gateway.AllowGuard(gateway.ClientCertGuard(webHandler(port, key, where, box, page)))))
+	return underPrefix(closesWhenDraining(onePort(gateway.AllowGuard(gateway.ClientCertGuard(webHandler(port, key, where, box, page))))))
 }
 
 // closesWhenDraining has each reply the page port gives while this

@@ -1,0 +1,21 @@
+[
+  {
+    "stepTitle": "卸载 Magpie",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "Magpie 的全部数据（供应商密钥、路由规则、用量统计、会话记录）都在应用的数据目录里。"
+      },
+      {
+        "type": "select",
+        "field": "wizard_keep_data",
+        "label": "数据处理",
+        "initValue": "keep",
+        "options": [
+          {"label": "保留数据（重装后恢复）", "value": "keep"},
+          {"label": "删除全部数据", "value": "delete"}
+        ]
+      }
+    ]
+  }
+]

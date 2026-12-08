@@ -1,0 +1,89 @@
+#!/bin/bash
+# Builds the fnOS package: the magpie binary for amd64 and arm64 (the
+# `nogui` build, cross-compiling anywhere), the package folder, and the
+# .fpk when fnpack is on PATH.
+#
+#   fnos/build.sh [--nosign] [--arch amd64|arm64 ...]
+#
+# Both arches go in one package (platform=all; cmd/main picks by the
+# system's arch). --arch builds one only, for a quick test. Signs with the
+# developer certificate fnpack imported (`fnpack cert import -key
+# developer.key -crt developer.crt`) unless --nosign, which makes an .fpk
+# for local debugging only.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PKG="$ROOT/fnos/magpie"
+DIST="$ROOT/fnos/dist"
+ARCHES="amd64 arm64"
+SIGN=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --nosign) SIGN=0; shift ;;
+    --arch) ARCHES="$2"; shift 2 ;;
+    *) echo "unknown $1" >&2; exit 2 ;;
+  esac
+done
+
+VERSION="$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null | tr -cd 'A-Za-z0-9._+-' || true)"
+VERSION="${VERSION:-dev}"
+# fnpack accepts only x.y.z or x.y.z-r: a git describe's short sha or
+# -dirty suffix would be refused, so name the base version and keep the
+# describe in the changelog for traceability. A shallow clone's describe
+# falls to the sha, which is no version: take the nearest tag's then.
+DESCRIBE="$VERSION"
+case "$VERSION" in
+  *.*.*) BASE="${VERSION%%-*}" ;;
+  *)
+    nearest="$(git -C "$ROOT" tag --contains HEAD 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | head -1)"
+    [ -n "$nearest" ] || nearest="$(git -C "$ROOT" tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
+    BASE="${nearest#v}"
+    ;;
+esac
+SEMVER="$(echo "$BASE" | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+VERSION="${SEMVER:-0.1.0}"
+export CGO_ENABLED=0 GOTOOLCHAIN=local
+
+# the page's files, zipped into the binary (-tags packedassets)
+(cd "$ROOT" && go run ./build/assetpack internal/gui/assets internal/gui/assets.zip)
+
+# target/bin/<arch>/magpie, as cmd/main looks for it (the package's
+# app/bin ships as the installed target, which TRIM_APPDEST names); the
+# arch names are fnOS's (TRIM_SYS_ARCH) when it names one, else uname -m's.
+# Cleaned first: a leftover of an arch not built this run would ride along
+# while the manifest claims only the arches built.
+rm -rf "$PKG/app/bin"
+mkdir -p "$PKG/app/bin"
+for arch in $ARCHES; do
+  echo "  linux/$arch"
+  (cd "$ROOT" && GOOS=linux GOARCH="$arch" go build -tags "nogui packedassets grpcnotrace" \
+    -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$VERSION" -o "$PKG/app/bin/$arch/magpie" .)
+done
+for arch in "$PKG"/app/bin/*; do
+  chmod 755 "$arch/magpie"; ls -l "$arch/magpie"
+done
+
+# the manifest names the semver built; the exact git describe goes in the
+# changelog, and the one arch built when one was
+sed -i "s/^version=.*/version=$VERSION/" "$PKG/manifest"
+sed -i "s|^changelog=.*|changelog=fnOS build $DESCRIBE.|" "$PKG/manifest"
+if [ "$(echo $ARCHES | wc -w)" = 1 ]; then
+  sed -i "s/^platform=.*/platform=$([ "$ARCHES" = amd64 ] && echo x86 || echo arm)/" "$PKG/manifest"
+else
+  sed -i "s/^platform=.*/platform=all/" "$PKG/manifest"
+fi
+chmod 755 "$PKG/cmd/"*
+
+mkdir -p "$DIST"
+command -v fnpack >/dev/null || {
+  echo "fnpack is not on PATH: get it from https://developer.fnnas.com/docs/cli/fnpack (fnpack-1.3.4-linux-amd64 etc.), put it on PATH, import the signing certificate, and run this again." >&2
+  echo "The binaries are built and laid down in $PKG/app/bin/ already." >&2
+  exit 1
+}
+(cd "$PKG" && rm -f ./*.fpk && if [ "$SIGN" = 1 ]; then
+   fnpack build --directory "$PKG"
+ else
+   fnpack build --directory "$PKG" --nosign
+ fi)
+mv -f "$PKG"/*.fpk "$DIST"/ 2>/dev/null || true
+ls -l "$DIST"

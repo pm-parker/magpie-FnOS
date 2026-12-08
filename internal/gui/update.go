@@ -218,6 +218,13 @@ var updates = &updater{}
 // settings' interval is up. The settings are read again each minute, so
 // one changed (in Settings or the CLI) counts from the last check.
 func updateDue(s settings.Settings, last, now time.Time) bool {
+	// a fnOS app never asks by itself: its binary is the fpk's (fnpack
+	// built it, an fpk upgrade replaces it), and a version magpie
+	// downloaded itself doesn't know the fnos sign-in — installing one
+	// left the app unable to start until the fpk was laid down again
+	if FnosApp() {
+		return false
+	}
 	return !s.NoAutoUpdate && now.Sub(last) >= time.Duration(s.UpdateEvery)*time.Minute
 }
 
@@ -351,6 +358,15 @@ func (u *updater) place(goos string, gui bool) {
 // the two fight (shuhai on Discord, the AUR's magpie-bin).
 func (u *updater) placeExe(exe string) {
 	u.exeDir = filepath.Dir(exe)
+	// a fnOS app's binary is the fpk's: magpie replacing it would put an
+	// upstream binary that doesn't know the fnos sign-in in place of one
+	// that does, which dies at once on start (seen live: an in-app update
+	// to 0.1.5920 left the app unable to start until the fpk was laid
+	// down again). The page offers the release page; the fpk upgrades.
+	if FnosApp() {
+		u.stuck = "fnos-app"
+		return
+	}
 	if p := packagedBy(exe); p != nil {
 		u.stuck, u.packaged = "package", p
 		return
@@ -1126,6 +1142,12 @@ func updateRoutes(mux *http.ServeMux, w Windows) {
 	// that can't replace itself is sent to the release page.
 	// The window's page names the tab it is on, to come back to it.
 	mux.HandleFunc("POST /api/update/install", func(rw http.ResponseWriter, r *http.Request) {
+		if FnosApp() {
+			// the fpk's binary would be replaced by an upstream one that
+			// dies at once on the fnos sign-in; the page never offers it
+			writeJSON(rw, updates.json())
+			return
+		}
 		var in struct {
 			View string `json:"view"`
 			// When: "now" restarts whatever is in flight, "cancel" stops

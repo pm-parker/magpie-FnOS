@@ -1,0 +1,143 @@
+#!/bin/bash
+# Magpie on fnOS: start, stop and status of the gateway and its page.
+#
+# One process (`magpie web --gateway --no-open`) serves the OpenAI-compatible
+# gateway on 127.0.0.1:3425 and the page on the app's Unix socket, which
+# fnOS's gateway fronts at /app/magpie. Every file magpie writes goes under
+# $TRIM_PKGVAR (XDG_* pointed there), so the install folder stays as the
+# package laid it down and an upgrade loses nothing.
+
+LOG_FILE="${TRIM_PKGVAR}/log/magpie.log"
+PID_FILE="${TRIM_PKGVAR}/magpie.pid"
+SOCKET_PATH="${TRIM_APPDEST}/app.sock"
+GATEWAY_PREFIX="/app/magpie"
+# where the OpenAI-compatible gateway listens. loopback (127.0.0.1) is the
+# safe default: only this NAS reaches it. The install wizard's
+# wizard_gateway_listen (persisted to @appconf/gateway-listen) may name
+# the network (0.0.0.0), which other machines on the LAN reach — with a
+# gateway key, once "Share on local network" is on in the page's settings.
+GATEWAY_ADDR="127.0.0.1:3425"
+LISTEN_FILE="${TRIM_APPCONF}/gateway-listen"
+if [ -f "$LISTEN_FILE" ]; then
+  case "$(cat "$LISTEN_FILE" 2>/dev/null)" in
+    lan) GATEWAY_ADDR="0.0.0.0:3425" ;;
+  esac
+fi
+
+# the binary for this system's arch: the package carries one per arch
+# (platform=all), under bin/<arch> (the package's app/bin ships as the
+# installed target, which TRIM_APPDEST names). TRIM_SYS_ARCH is fnOS's
+# own name for the arch, the manifest's: "x86" on an x86-64 NAS and "arm"
+# on an arm64 one (1.2.1200+); uname -m's (x86_64, aarch64) otherwise.
+arch="${TRIM_SYS_ARCH:-$(uname -m)}"
+case "$arch" in
+  x86_64|amd64|x64|x86) BIN="${TRIM_APPDEST}/bin/amd64/magpie" ;;
+  aarch64|arm64|armv8*|armv9*|arm) BIN="${TRIM_APPDEST}/bin/arm64/magpie" ;;
+  *) echo "Magpie has no binary for this system's architecture ($arch)" >> "$TRIM_TEMP_LOGFILE"; exit 1 ;;
+esac
+
+export HOME="${TRIM_PKGHOME}"
+export XDG_CONFIG_HOME="${TRIM_PKGVAR}/config"
+export XDG_CACHE_HOME="${TRIM_PKGVAR}/cache"
+export XDG_DATA_HOME="${TRIM_PKGVAR}/data"
+export XDG_STATE_HOME="${TRIM_PKGVAR}/state"
+export XDG_RUNTIME_DIR="${TRIM_PKGTMP}"
+
+mkdir -p "$(dirname "$LOG_FILE")" "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR" 2>/dev/null
+
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $*" >> "$LOG_FILE"
+}
+
+check_process() {
+  kill -0 "$1" 2>/dev/null
+}
+
+# gateway_up says whether the gateway answers as a magpie one.
+gateway_up() {
+  "$BIN" healthcheck --addr "$GATEWAY_ADDR" >/dev/null 2>&1
+}
+
+status_app() {
+  [ -f "$PID_FILE" ] || return 1
+  local pid
+  pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+  if [ -z "$pid" ] || ! check_process "$pid"; then
+    rm -f "$PID_FILE"
+    return 1
+  fi
+  gateway_up
+}
+
+start_app() {
+  if status_app; then
+    return 0
+  fi
+  log_msg "Starting Magpie ($arch)..."
+  rm -f "$SOCKET_PATH"
+  cd "$TRIM_APPDEST" || exit 1
+  MAGPIE_ADDR="$GATEWAY_ADDR" \
+    MAGPIE_WEB_SIGN_IN=fnos \
+    MAGPIE_WEB_SOCKET="$SOCKET_PATH" \
+    MAGPIE_WEB_PREFIX="$GATEWAY_PREFIX" \
+    nohup "$BIN" web --gateway --no-open --addr "$GATEWAY_ADDR" >> "$LOG_FILE" 2>&1 &
+  echo "$!" > "$PID_FILE"
+  # the gateway's port answers within a few seconds; the page is up with it
+  local count=0
+  while [ "$count" -lt 30 ]; do
+    if gateway_up; then
+      log_msg "Magpie is up (pid $(cat "$PID_FILE"))"
+      return 0
+    fi
+    check_process "$(cat "$PID_FILE")" || break
+    sleep 1
+    count=$((count + 1))
+  done
+  log_msg "Magpie did not come up; last lines:"
+  tail -n 20 "$LOG_FILE" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
+  echo "Magpie did not start; see $LOG_FILE" >> "$TRIM_TEMP_LOGFILE"
+  stop_app
+  exit 1
+}
+
+stop_app() {
+  if [ ! -f "$PID_FILE" ]; then
+    return 0
+  fi
+  local pid
+  pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+  if [ -z "$pid" ] || ! check_process "$pid"; then
+    rm -f "$PID_FILE"
+    return 0
+  fi
+  log_msg "Stopping Magpie..."
+  kill -TERM "$pid" 2>> "$LOG_FILE" || true
+  local count=0
+  while check_process "$pid" && [ "$count" -lt 20 ]; do
+    sleep 1
+    count=$((count + 1))
+  done
+  if check_process "$pid"; then
+    kill -KILL "$pid" 2>> "$LOG_FILE" || true
+  fi
+  rm -f "$PID_FILE" "$SOCKET_PATH"
+}
+
+case "$1" in
+  start)
+    start_app
+    ;;
+  stop)
+    stop_app
+    ;;
+  status)
+    if status_app; then
+      exit 0
+    fi
+    exit 3
+    ;;
+  *)
+    echo "Unknown command: $1" >> "$TRIM_TEMP_LOGFILE"
+    exit 1
+    ;;
+esac

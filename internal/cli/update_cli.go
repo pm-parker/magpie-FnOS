@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/gui"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/update"
 )
@@ -211,6 +212,13 @@ func updateCmd(args []string) error {
 	args, proxy, mirror, force, err := updateFlagsForce(args)
 	if err != nil {
 		return err
+	}
+	// a fnOS app's binary is the fpk's: an upstream one installed over it
+	// doesn't know the fnos sign-in and dies at once on start (an in-app
+	// update to 0.1.5920 left the app unable to start until the fpk was
+	// laid down again)
+	if gui.FnosApp() {
+		return fmt.Errorf("magpie update: magpie runs as a fnOS app; upgrade it with a newer .fpk in the app center, not with magpie update")
 	}
 	// --addr: where the running magpie is, when it isn't where MAGPIE_ADDR
 	// or the gateway's own record says

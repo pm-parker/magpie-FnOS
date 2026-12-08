@@ -6,7 +6,7 @@
 // its ingestion header are made from those, into the same endpoint and
 // headers settings, so the secret is kept where it always was.
 
-const LANGFUSE_PATH = "/api/public/otel";
+const LANGFUSE_PATH = (globalThis.magpieBase || "") + "/api/public/otel";
 const LANGFUSE_HOSTS = [["https://cloud.langfuse.com", "Cloud EU"], ["https://us.cloud.langfuse.com", "Cloud US"]];
 // otelKind is the user's pick while the page is open ("otlp" or "langfuse"),
 // null for what the saved endpoint says; lfDraft holds keys typed but not yet

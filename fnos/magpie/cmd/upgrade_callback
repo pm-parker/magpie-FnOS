@@ -1,0 +1,6 @@
+#!/bin/bash
+# After the new package's files are in place. Nothing to migrate: magpie
+# reads whatever it wrote last under @appdata (XDG_* there, see main) and
+# brings its own settings and store forward itself. fnOS starts the app
+# again after this.
+exit 0

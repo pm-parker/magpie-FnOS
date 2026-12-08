@@ -12,3 +12,7 @@
 /internal/conptypair/amd64/
 /internal/conptypair/arm64/
 /.amp/portals/*
+
+# fnOS package build output
+/fnos/magpie/target/
+/fnos/dist/

@@ -1,0 +1,4 @@
+/magpie/target/
+/dist/
+# built binaries (build.sh makes them; never commit)
+/magpie/app/bin/
