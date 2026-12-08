@@ -33,7 +33,15 @@ VERSION="${VERSION:-dev}"
 # falls to the sha, which is no version: take the nearest tag's then.
 DESCRIBE="$VERSION"
 case "$VERSION" in
-  *.*.*) BASE="${VERSION%%-*}" ;;
+  *.*.*)
+    # v0.1.5933-6-gsha: the tag, then the fnOS commits on top of it. fnOS
+    # compares x.y.z, so a build with fnOS commits on a tag must not carry
+    # the tag's own x.y.z (the next one would equal it): the count of
+    # commits past the tag goes in as fnpack's -r revision.
+    BASE="${VERSION%%-*}"; BASE="${BASE#v}"
+    ahead="$(echo "$VERSION" | sed -nE 's/^[^-]+-([0-9]+)-g[0-9a-f]+(-dirty)?$/\1/p')"
+    [ -n "$ahead" ] && [ "$ahead" != 0 ] && REVISION="-$ahead"
+    ;;
   *)
     nearest="$(git -C "$ROOT" tag --contains HEAD 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | head -1)"
     [ -n "$nearest" ] || nearest="$(git -C "$ROOT" tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
@@ -41,7 +49,7 @@ case "$VERSION" in
     ;;
 esac
 SEMVER="$(echo "$BASE" | grep -Eo '^[0-9]+\.[0-9]+\.[0-9]+$' || true)"
-VERSION="${SEMVER:-0.1.0}"
+VERSION="${SEMVER:-0.1.0}${REVISION:-}"
 export CGO_ENABLED=0 GOTOOLCHAIN=local
 
 # the page's files, zipped into the binary (-tags packedassets)
@@ -64,9 +72,16 @@ for arch in "$PKG"/app/bin/*; do
 done
 
 # the manifest names the semver built; the exact git describe goes in the
-# changelog, and the one arch built when one was
+# changelog, and the one arch built when one was. Check the result, not
+# the sed: the app center takes a same-version package as already
+# installed and silently skips it, so a manifest still at 0.1.0 is a
+# package no one can upgrade to.
 sed -i "s/^version=.*/version=$VERSION/" "$PKG/manifest"
 sed -i "s|^changelog=.*|changelog=fnOS build $DESCRIBE.|" "$PKG/manifest"
+case "$(sed -n 's/^version=//p' "$PKG/manifest")" in
+  "$VERSION") ;;
+  *) echo "build.sh: manifest version is not $VERSION" >&2; exit 1 ;;
+esac
 if [ "$(echo $ARCHES | wc -w)" = 1 ]; then
   sed -i "s/^platform=.*/platform=$([ "$ARCHES" = amd64 ] && echo x86 || echo arm)/" "$PKG/manifest"
 else

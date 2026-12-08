@@ -94,6 +94,8 @@ magpie: MAGPIE_WEB_SIGN_IN is "fnos"; it takes lazycat, or nothing for the key a
 
 升级步骤：`fnos/build.sh` 出新包 → 应用中心「安装/升级」选新 `.fpk`（或 `appcenter-cli install-fpk`）。数据在 `@appdata`，升级不丢。
 
+**版本号必须递增，否则应用中心当已安装直接跳过**（`[Info]Application [magpie] is installed.`，什么都不做）。`build.sh` 从 `git describe` 推导：落在 tag 上就是 tag 的 `x.y.z`；在 tag 之上有 fnOS 提交则是 `x.y.z-N`（N = tag 之后的提交数，fnpack 接受 `x.y.z-r`）。构建后校验 `manifest` 的 `version` 已改，没改就中止——一个仍叫 `0.1.0` 的包谁也升不上去。
+
 **如果已经被旧版自更新搞坏**（应用无法启动）：重新安装一次当前 `.fpk` 即可——升级会把 `app/bin/<arch>/magpie` 换回包内版本，配置和密钥不动。
 
 ## 用起来之后
