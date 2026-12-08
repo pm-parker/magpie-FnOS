@@ -114,7 +114,7 @@ func TestFnosLaunchIsHermesOwnLine(t *testing.T) {
 		"hermes config set model.provider custom",
 		"hermes config set model.base_url http://127.0.0.1:",
 		"hermes config set model.api-key ",
-		"hermes config set model.default magpie/openai/gpt-4o",
+		"hermes config set model.default openai/gpt-4o",
 	} {
 		if want == "hermes config set model.api-key " {
 			// the key is agentKeyAt's: Token + "-hermes" at the loopback
@@ -138,8 +138,8 @@ func TestFnosLaunchIsHermesOwnLine(t *testing.T) {
 	}
 	// the catalog empty: a model to edit
 	FnosCatalog(nil)
-	if line = FnosLaunch(h); !strings.Contains(line, "model.default magpie/") {
-		t.Errorf("no model in the line with the catalog empty: %q", line)
+	if line = FnosLaunch(h); !strings.Contains(line, "model.default openai/gpt-4o-mini") {
+		t.Errorf("not the catalog-empty default in the line: %q", line)
 	}
 }
 

@@ -183,7 +183,9 @@ func FnosLaunch(a *Agent) string {
 		return ""
 	}
 	gw := gateway.URL()
-	model := "magpie/" + fnosFirstModel()
+	// the model as the gateway names it (provider/model, as /v1/models
+	// lists it): asked of the gateway on the wire, not of magpie's page
+	model := fnosFirstModel()
 	// Hermes's own config command, four keys of its model section — the
 	// same ones its interactive `hermes model` writes for a custom
 	// endpoint (hermes_cli/auth.py reads model.provider, base_url,
@@ -202,14 +204,16 @@ func FnosLaunch(a *Agent) string {
 }
 
 // fnosFirstModel is the catalog's first model, for the line's default;
-// the catalog is the gui's, given by FnosCatalog once read.
+// the gateway takes it as provider/model. "openai/gpt-4o-mini" when the
+// catalog is empty (no provider added yet), which the user edits in the
+// line anyway — the gateway says "unknown model" until one serves it.
 var fnosModels = func() []string { return nil }
 
 // FnosCatalog gives fnos.go the catalog's models, for FnosLaunch.
 func FnosCatalog(models []string) { fnosModels = func() []string { return models } }
 
-// fnosFirstModel: "openai/gpt-4o-mini" when the catalog is empty, which
-// the user edits in the line anyway.
+// fnosFirstModel: the first of the catalog; "openai/gpt-4o-mini" when the
+// catalog is empty, which the user edits in the line anyway.
 func fnosFirstModel() string {
 	if ms := fnosModels(); len(ms) > 0 {
 		return ms[0]
