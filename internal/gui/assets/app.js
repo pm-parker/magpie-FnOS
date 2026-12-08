@@ -1148,6 +1148,32 @@ function driftFix(a, label = "Apply again") {
   return fix;
 }
 
+// explainFnos: a fnOS app's agent can't be connected from here — its
+// config is its own user's, 0700, and magpie's user isn't that one. Too
+// long for the status line, and the line to run on the NAS wants a Copy:
+// a dialog of its own (agent/fnos.go says the same in the error)
+function explainFnos(a, err) {
+  const ed = el("div", "editor fnos-connect");
+  const head = el("div", "ehead");
+  head.append(el("b", "", t("{name} runs as its own user on fnOS", { name: a.name })));
+  ed.append(head);
+  const app = (a.id.split("@fnos:")[1] || "").trim();
+  ed.append(el("p", "lib-confirm", t("Its config belongs to the user {app} runs as, and magpie's user can't open it. The line below is {name}'s own command: it points {name} at magpie's gateway with a key made for it. Run it on the NAS as {app}'s user — in the app's own terminal, or with runuser -u {app} -- before it as an administrator — and {name} asks magpie from then on.", { name: a.name, app: app || "the app" })));
+  const cp = el("button", "text primary", t("Copy the line"));
+  cp.type = "button";
+  cp.onclick = (e) => { e.stopPropagation(); copy(a.launch, t("Line for the NAS"), null, t("Copied — run it on the NAS as {app}'s user", { app: app || "the app" })); };
+  ed.append(line(code(a.launch), cp));
+  const bar = el("div", "bar");
+  const ok = el("button", "text", t("Close"));
+  ok.onclick = cancelAsk;
+  bar.append(el("span", "grow"), ok);
+  ed.append(bar);
+  confirmAsk = ed;
+  openModal(ed);
+  $("#modal").classList.add("lib");
+  ok.focus(NO_SCROLL);
+}
+
 // explainDrift: what has to listen at an address an agent can't reach
 // magpie by, or let it through a proxy — too long for the status line, so a
 // dialog of its own. Until it is fixed, Disconnect puts the agent's config
@@ -1322,6 +1348,8 @@ async function connectNow(a, at, e, undo) {
       openAgentModels(a, at, e);
       return;
     }
+    // a fnOS app's agent: why not, and the line to run on the NAS instead
+    if (a.fnos && a.launch) { explainFnos(a, err); return; }
     status(t(err.message), "err");
   }
 }
@@ -2479,13 +2507,23 @@ function connectPanel(a, { fields, fieldBtn }) {
   if (a.launch) {
     const cp = el("button", "ag-quiet", t("Copy"));
     cp.type = "button";
-    cp.onclick = () => copy(a.launch, t("Launch command"), null, t("Copied — run it to start {name} on magpie", { name: a.name }));
-    // a function magpie gave the user's shells starts it (agy): typed in a
-    // new terminal; the command is for one open before
-    if (a.typed) {
-      kv(t("Start it with"), line(code(a.typed), el("span", "ag-hint", t("in a new terminal"))));
-      kv(t("In a terminal open now"), line(code(a.launch), cp));
-    } else kv(t("Start it with"), line(code(a.launch), cp));
+    // a fnOS app's agent: the line runs on the NAS as the app's user, and
+    // is how it's connected at all (its config is that user's alone)
+    if (a.fnos) {
+      cp.onclick = () => copy(a.launch, t("Line for the NAS"), null, t("Copied — run it on the NAS as the app's user (runuser -u <app> -- before it as an administrator), and {name} asks magpie from then on", { name: a.name }));
+      kv(t("On the NAS, as its user"), line(code(a.launch), cp));
+      const how = el("div", "sub");
+      how.textContent = t("{name} runs as its own user on fnOS, and its config is that user's alone — magpie can't write it from here. The line is Hermes's own command: run it in {app}'s terminal, or as an administrator with runuser -u {app} -- before it. It points {name} at magpie's gateway with a key made for it; the model shown is the catalog's first — change it there after.", { name: a.name, app: a.id.split("@fnos:")[1] || "the app" });
+      kv(t("Why not here"), how);
+    } else {
+      cp.onclick = () => copy(a.launch, t("Launch command"), null, t("Copied — run it to start {name} on magpie", { name: a.name }));
+      // a function magpie gave the user's shells starts it (agy): typed in a
+      // new terminal; the command is for one open before
+      if (a.typed) {
+        kv(t("Start it with"), line(code(a.typed), el("span", "ag-hint", t("in a new terminal"))));
+        kv(t("In a terminal open now"), line(code(a.launch), cp));
+      } else kv(t("Start it with"), line(code(a.launch), cp));
+    }
   }
   // the files magpie changed, and the way back
   const foot = el("div", "ag-foot");
@@ -4262,13 +4300,17 @@ function launchButton(a) {
   const b = el("button", "field extra launch");
   b.type = "button";
   b.append(svg(LAUNCH_GLYPH, 13, 1.5));
-  b.title = (a.typed
+  // a fnOS app's agent runs as another user, so the line is one to run
+  // as that user on the NAS, not here (agent/fnos.go)
+  b.title = (a.fnos
+    ? t("{name} keeps its config as its own user on fnOS, which magpie can't write · click to copy the line that points it at magpie, to run on the NAS as that user:", { name: a.name })
+    : a.typed
     ? t("Type {command} in a new terminal to start {name} on magpie · click to copy the command for a terminal open now:", { command: a.typed, name: a.name })
     : t("{name} takes magpie only from its environment · click to copy the command that starts it:", { name: a.name })) + "\n" + a.launch;
   b.setAttribute("aria-label", b.title);
   b.onclick = (ev) => {
     ev.stopPropagation();
-    copy(a.launch, t("Launch command"), null, t("Copied — run it to start {name} on magpie", { name: a.name }));
+    copy(a.launch, t(a.fnos ? "Line for the NAS" : "Launch command"), null, t(a.fnos ? "Copied — run it on the NAS as the app's user (runuser -u <app> -- before it as an administrator), and {name} asks magpie from then on" : "Copied — run it to start {name} on magpie", { name: a.name }));
   };
   return b;
 }
@@ -4621,6 +4663,9 @@ for (const k of "pointerdown keydown input wheel".split(" ")) addEventListener(k
 // release lights it through that).
 
 async function renderUpdateBadge() {
+  // a fnOS app: the app center's package carries its version, so there is
+  // no pill to light and nothing to ask (the timer below still calls)
+  if (bootPrefs.fnos) return void ($('#update').hidden = true);
   const b = $("#update"), label = b.querySelector("span");
   const u = await api(updatePath("update")).catch(() => null);
   if (servedAnew(u)) return;
@@ -20255,59 +20300,67 @@ function renderSettings() {
     about.append(r);
     return r;
   };
-  renderUpdate(row(t("Version"), "", s.version));
-  // what changed in this version, and in one waiting; a build from source
-  // has no notes
-  if (/^v?\d+\.\d+\.\d+$/.test(s.version || "")) {
-    const notes = el("button", "text", t("Open"));
-    notes.onclick = () => openWhatsNew(notes);
-    row(t("What's new"), t("The release notes since the last update"), "", notes).classList.add("whatsnew-row");
-    // off, they wait here rather than open by themselves (Alex on Discord)
-    row(t("Show what's new after updates"), "", "", segsOO(!s.noWhatsNew, (v) => savePrefs({ ...keep, noWhatsNew: !v }))).classList.add("whatsnew-auto-row");
+  // a fnOS app: the app center lays down its versions (the fpk), so none of
+  // the update rows are drawn — not dimmed with a reason, which still
+  // asks /api/update — and the row below says where its versions come from.
+  // Version alone is kept: a bug report names it.
+  if (bootPrefs.fnos) {
+    row(t("Version"), t("Updated by the fnOS app center: install a newer .fpk there, and magpie's own updater, check and update button are left out of this build"), s.version).classList.add("version-row");
+  } else {
+    renderUpdate(row(t("Version"), "", s.version));
+    // what changed in this version, and in one waiting; a build from source
+    // has no notes
+    if (/^v?\d+\.\d+\.\d+$/.test(s.version || "")) {
+      const notes = el("button", "text", t("Open"));
+      notes.onclick = () => openWhatsNew(notes);
+      row(t("What's new"), t("The release notes since the last update"), "", notes).classList.add("whatsnew-row");
+      // off, they wait here rather than open by themselves (Alex on Discord)
+      row(t("Show what's new after updates"), "", "", segsOO(!s.noWhatsNew, (v) => savePrefs({ ...keep, noWhatsNew: !v }))).classList.add("whatsnew-auto-row");
+    }
+    // the header's Update pill, kept away for good or for one version; the
+    // version row above still says what is out and offers it
+    const pill = row(t("Update button"), t("Shows in the header when a newer magpie is out"),
+      "", segs([["off", t("Off")], ["on", t("On")]], s.noUpdatePill ? "off" : "on", (v) => savePrefs({ ...keep, noUpdatePill: v === "off" }).then(renderUpdateBadge)));
+    pill.classList.add("update-pill-row");
+    // hidden by its × for 3 days: updatesource.js's pillQuiet says so
+    // whether magpie asks for a newer version by itself, and how often;
+    // off, only the version row's Check asks (#472)
+    row(t("Automatic updates"), t("Checks for a newer magpie by itself"),
+      "", segsOO(!s.noAutoUpdate, (v) => savePrefs({ ...keep, noAutoUpdate: !v }))).classList.add("update-auto-row");
+    // kept in place while off, dimmed, its height the same (a row or a line
+    // taken away would shorten the page under the click), for when they are
+    // turned on again
+    row(t("Update check interval"), s.noAutoUpdate ? t("While automatic updates are on") : t("How often magpie looks for a newer version"), "",
+      segs(UPDATE_EVERY.map((m) => [m, m < 60 ? t("{n} min", { n: m }) : t("{n} h", { n: m / 60 })]), s.updateEvery || 360,
+        (updateEvery) => savePrefs({ ...keep, updateEvery }))).classList.add("update-every-row", ...(s.noAutoUpdate ? ["off"] : []));
+    // which versions an update offers (ssharpcc on X): every one as it comes
+    // out; Daily, one a day that passed its tests (fishmagic80 on X); or
+    // Stable, one a week; urgent ones at once on both, chosen by the update
+    // feed. It holds for the version row's Check too, so it stays lit with
+    // automatic updates off.
+    const uc = ["stable", "daily"].includes(s.updateChannel) ? s.updateChannel : "every";
+    // pointed at, each channel says its own words (coldin04 on X)
+    const ucSay = [t("Every version as soon as it is out"), t("One version a day, the newest that passed its tests, and urgent fixes at once. What's new lists every change since yours"), t("One version a week, out for three days first, and urgent fixes at once. What's new lists every change since yours")];
+    row(t("Update channel"), ucSay[{ daily: 1, stable: 2 }[uc] | 0], "",
+      segsSay(segs([["every", t("Every version")], ["daily", t("Daily")], ["stable", t("Stable")]], uc,
+        (v) => savePrefs({ ...keep, updateChannel: v === "every" ? "" : v })), ucSay)).classList.add("update-channel-row");
+    // whether a newer version found is downloaded at once, or only said to
+    // be out and downloaded on a click (#2296): a metered network or a
+    // proxy billed by traffic. It holds for the version row's Check too.
+    const dlSay = [t("Off: a newer version is only shown, with its size; it downloads when you click Download update. For metered networks and proxies billed by traffic"), t("Downloads a newer version by itself, at most once a day, and an urgent fix at once. Turn off on a metered network or a proxy billed by traffic")];
+    row(t("Download updates automatically"), dlSay[+!s.noAutoDownload], "",
+      segsSay(segsOO(!s.noAutoDownload, (v) => savePrefs({ ...keep, noAutoDownload: !v })), dlSay)).classList.add("update-download-row");
+    row(t("Restart automatically"), s.noAutoUpdate ? t("While automatic updates are on") : t("Once an update is downloaded, restarts into it without cutting off an agent's request"), "",
+      segsOO(s.autoRestart, (v) => savePrefs({ ...keep, autoRestart: v }))).classList.add("update-restart-row", ...(s.noAutoUpdate ? ["off"] : []));
+    const mr = row(t("Download source"), "", "");
+    // beside Download source, both where an update comes from (WeltAn_X on X)
+    const src = el("button", "sess-pick pref-pick");
+    Object.assign(src, { type: "button", id: "updateSourcePick" });
+    menuOpener(src);
+    row(t("Update source"), "", "", src).id = "updateSourceRow";
+    // and, in a container, the update webhook under Advanced (updatehook.js)
+    modDraw("renderUpdateMirror", () => import("./updatesource.js"), () => src.isConnected && (renderUpdateMirror(mr, s), updateSourcePick(s, keep), pillQuiet(pill, s), hookFold(about, s)), statusErr);
   }
-  // the header's Update pill, kept away for good or for one version; the
-  // version row above still says what is out and offers it
-  const pill = row(t("Update button"), t("Shows in the header when a newer magpie is out"),
-    "", segs([["off", t("Off")], ["on", t("On")]], s.noUpdatePill ? "off" : "on", (v) => savePrefs({ ...keep, noUpdatePill: v === "off" }).then(renderUpdateBadge)));
-  pill.classList.add("update-pill-row");
-  // hidden by its × for 3 days: updatesource.js's pillQuiet says so
-  // whether magpie asks for a newer version by itself, and how often;
-  // off, only the version row's Check asks (#472)
-  row(t("Automatic updates"), t("Checks for a newer magpie by itself"),
-    "", segsOO(!s.noAutoUpdate, (v) => savePrefs({ ...keep, noAutoUpdate: !v }))).classList.add("update-auto-row");
-  // kept in place while off, dimmed, its height the same (a row or a line
-  // taken away would shorten the page under the click), for when they are
-  // turned on again
-  row(t("Update check interval"), s.noAutoUpdate ? t("While automatic updates are on") : t("How often magpie looks for a newer version"), "",
-    segs(UPDATE_EVERY.map((m) => [m, m < 60 ? t("{n} min", { n: m }) : t("{n} h", { n: m / 60 })]), s.updateEvery || 360,
-      (updateEvery) => savePrefs({ ...keep, updateEvery }))).classList.add("update-every-row", ...(s.noAutoUpdate ? ["off"] : []));
-  // which versions an update offers (ssharpcc on X): every one as it comes
-  // out; Daily, one a day that passed its tests (fishmagic80 on X); or
-  // Stable, one a week; urgent ones at once on both, chosen by the update
-  // feed. It holds for the version row's Check too, so it stays lit with
-  // automatic updates off.
-  const uc = ["stable", "daily"].includes(s.updateChannel) ? s.updateChannel : "every";
-  // pointed at, each channel says its own words (coldin04 on X)
-  const ucSay = [t("Every version as soon as it is out"), t("One version a day, the newest that passed its tests, and urgent fixes at once. What's new lists every change since yours"), t("One version a week, out for three days first, and urgent fixes at once. What's new lists every change since yours")];
-  row(t("Update channel"), ucSay[{ daily: 1, stable: 2 }[uc] | 0], "",
-    segsSay(segs([["every", t("Every version")], ["daily", t("Daily")], ["stable", t("Stable")]], uc,
-      (v) => savePrefs({ ...keep, updateChannel: v === "every" ? "" : v })), ucSay)).classList.add("update-channel-row");
-  // whether a newer version found is downloaded at once, or only said to
-  // be out and downloaded on a click (#2296): a metered network or a
-  // proxy billed by traffic. It holds for the version row's Check too.
-  const dlSay = [t("Off: a newer version is only shown, with its size; it downloads when you click Download update. For metered networks and proxies billed by traffic"), t("Downloads a newer version by itself, at most once a day, and an urgent fix at once. Turn off on a metered network or a proxy billed by traffic")];
-  row(t("Download updates automatically"), dlSay[+!s.noAutoDownload], "",
-    segsSay(segsOO(!s.noAutoDownload, (v) => savePrefs({ ...keep, noAutoDownload: !v })), dlSay)).classList.add("update-download-row");
-  row(t("Restart automatically"), s.noAutoUpdate ? t("While automatic updates are on") : t("Once an update is downloaded, restarts into it without cutting off an agent's request"), "",
-    segsOO(s.autoRestart, (v) => savePrefs({ ...keep, autoRestart: v }))).classList.add("update-restart-row", ...(s.noAutoUpdate ? ["off"] : []));
-  const mr = row(t("Download source"), "", "");
-  // beside Download source, both where an update comes from (WeltAn_X on X)
-  const src = el("button", "sess-pick pref-pick");
-  Object.assign(src, { type: "button", id: "updateSourcePick" });
-  menuOpener(src);
-  row(t("Update source"), "", "", src).id = "updateSourceRow";
-  // and, in a container, the update webhook under Advanced (updatehook.js)
-  modDraw("renderUpdateMirror", () => import("./updatesource.js"), () => src.isConnected && (renderUpdateMirror(mr, s), updateSourcePick(s, keep), pillQuiet(pill, s), hookFold(about, s)), statusErr);
   const open = el("button", "text", t("Open"));
   open.onclick = () => api("settings/reveal", {}).catch(statusErr);
   // portable (a data folder beside magpie, #508): everything is in there

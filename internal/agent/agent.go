@@ -361,6 +361,10 @@ type Agent struct {
 	// WSL is the distro an agent inside WSL lives in, "" for this
 	// machine's own (see wsl.go).
 	WSL string
+	// fnos is the fnOS app the agent is, "" for none (fnos.go): its page
+	// row says where its config is on the NAS and offers the line to run
+	// as the app's user, which puts the gateway in its config there.
+	fnos *fnosInfo
 	// Home is a WSL agent's $HOME in its distro as magpie opens it
 	// (\\wsl.localhost\<distro>\home\me), where its other files are; ""
 	// for this machine's, and while the distro is stopped: opening it
@@ -429,6 +433,11 @@ type Agent struct {
 	// whether there is one. A WSL network's address answers from Windows
 	// whatever its firewall lets in from WSL, so only this tells.
 	reachFrom func(base string) (ok, known bool)
+	// connectHook, when set, is a.connect for an agent whose config
+	// magpie's user may not write (a fnOS app's, fnos.go): the same when
+	// it may, and an error saying the line to run as the app's user when
+	// not. nil: connect.
+	connectHook func() (Connection, error)
 	// wslVersion is an agent in a WSL distro's CLI's version, as the
 	// distro's probe asked it (wslKind.version); "" when not asked
 	wslVersion string

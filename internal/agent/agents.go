@@ -340,7 +340,7 @@ func AllKnown() []*Agent {
 	if wslLooks() {
 		own = append(own, wslAgentsOf(wslDistrosWithin(0))...)
 	}
-	return append(own, pluggedAgents(home, own, nil)...)
+	return append(append(own, fnosAgentsList()...), pluggedAgents(home, own, nil)...)
 }
 
 func homes() (home, cfg string) {
@@ -354,7 +354,8 @@ func homes() (home, cfg string) {
 
 // builtins are the agents magpie has wiring of its own for.
 func builtins(home, cfg string) []*Agent {
-	return append(onMachine(home, cfg), wslAgents()...)
+	own := append(onMachine(home, cfg), wslAgents()...)
+	return append(own, fnosAgentsList()...)
 }
 
 // local is All() without the agents in WSL distros, which wsl.exe is asked

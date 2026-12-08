@@ -253,8 +253,11 @@ type agentJSON struct {
 	Import string `json:"import,omitempty"`
 	Added  *bool  `json:"added,omitempty"`
 	// Launch: the command that starts an agent taking the gateway only
-	// from its environment (agy) on magpie, to copy
+	// from its environment (agy) on magpie, to copy; on a fnOS NAS, the
+	// line to run as the app's user that puts the gateway in its config
+	// (agent.FnosLaunch), with Fnos saying so
 	Launch string `json:"launch,omitempty"`
+	Fnos   bool   `json:"fnos,omitempty"`
 	// Typed: what starts it on magpie typed in a new terminal, a function
 	// magpie gave the user's shells (agy); the launch is for one open now
 	Typed string `json:"typed,omitempty"`
@@ -1469,6 +1472,20 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		// once another answers in its place (visamzh on X), as after its
 		// own restart to update (backAsNew)
 		boot["version"] = Version
+		// a fnOS app's package updates it (the app center lays down the
+		// fpk), so the page draws no update row, pill or check at all — not
+		// one dimmed with a reason, which still asks /api/update — and says
+		// where its versions come from instead (app.js's about page)
+		if FnosApp() {
+			boot["fnos"] = true
+			// and the fnOS agents' Launch line names a model of the catalog
+			// as it is now (agent.FnosLaunch): given fresh, as the page is
+			var ids []string
+			for _, e := range provider.Catalog() {
+				ids = append(ids, e.ID)
+			}
+			agent.FnosCatalog(ids)
+		}
 		// and the clock the system shows, 12 or 24 hours, which no webview
 		// tells the page (iXerol on X); a browser tab keeps its own
 		if !isWeb(w) {
@@ -4241,6 +4258,13 @@ func state() stateJSON {
 		}
 		if a.Launch != nil {
 			aj.Launch = a.Launch()
+		}
+		// a fnOS app's agent has no launch of its own (another user runs
+		// it): the line is the one to run as that user, which puts magpie's
+		// gateway in its config (agent.FnosLaunch)
+		if aj.Launch == "" && FnosApp() {
+			aj.Launch = agent.FnosLaunch(a)
+			aj.Fnos = aj.Launch != ""
 		}
 		if a.Typed != nil && aj.Launch != "" {
 			aj.Typed = a.Typed()

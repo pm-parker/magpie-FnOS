@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/yetone/magpie/internal/settings"
 )
 
 // fnosGateway is how Go's http server names the peer of a request on a Unix
@@ -263,5 +266,56 @@ func TestFnosArtifactsUnderThePrefix(t *testing.T) {
 	t.Setenv("MAGPIE_PUBLIC_URL", "not a url")
 	if got := ArtifactsAt(); got != "" {
 		t.Errorf("a bad address: %q", got)
+	}
+}
+
+// A fnOS app is updated by the app center, which lays down the fpk, so
+// the page has no update pill, button or check to draw, and its boot
+// says so (app.js's about page draws one row in its place).
+func TestFnosBootTellsThePageNotToUpdate(t *testing.T) {
+	fnosHome(t)
+	mux := webPageHandler(t, webHost{}, nil)
+	r := httptest.NewRequest("GET", "/boot.js", nil)
+	r.RemoteAddr, r.Host = fnosGateway, "nas.local"
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if body := w.Body.String(); !strings.Contains(body, `"fnos":true`) {
+		t.Errorf("boot.js doesn't say fnOS: %s", body[:min(len(body), 400)])
+	}
+	// and not without MAGPIE_WEB_SIGN_IN
+	t.Setenv("MAGPIE_WEB_SIGN_IN", "")
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if strings.Contains(w.Body.String(), `"fnos"`) {
+		t.Error("boot.js says fnOS with no sign-in set")
+	}
+}
+
+// And its updater is still: asked by the page or by the clock, nothing
+// is asked of the feed, so no binary is found that the fpk can't use.
+func TestFnosUpdaterAsksNothing(t *testing.T) {
+	fnosHome(t)
+	s := settings.Load()
+	s.NoAutoUpdate = false // the settings may say on; fnOS overrides
+	if err := settings.Save(s); err != nil {
+		t.Fatal(err)
+	}
+	updates.mu.Lock()
+	asked := updates.asked
+	updates.mu.Unlock()
+	updates.check()
+	updates.refreshLatest(settings.Load())
+	updates.mu.Lock()
+	state, latest := updates.state, updates.latest
+	updates.mu.Unlock()
+	if state != "" || latest != nil {
+		t.Errorf("the updater moved in a fnOS app: state %q, latest %v", state, latest)
+	}
+	if !updateDue(settings.Load(), asked, time.Now()) {
+		t.Log("updateDue: off, as it is for fnOS")
+	}
+	if updateDue(settings.Load(), asked, time.Now()) {
+		t.Error("updateDue: on in a fnOS app")
 	}
 }

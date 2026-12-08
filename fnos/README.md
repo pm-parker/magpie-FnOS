@@ -75,7 +75,25 @@ fnos/magpie/
 
 上游的 LazyCat（懒猫微服）接入保持原样；两者互不干扰（靠各自的环境变量区分）。
 
+### 飞牛上的 Agent 发现与接入（`internal/agent/fnos.go`）
+
+magpie 的 Agents 页在飞牛上多了一组：**同机安装的 Agent 类应用**，和 WSL 那组一个机制（每个应用一个实例）。目前认 `trim.hermes`（Hermes Agent）和 `picoclaw`（PicoClaw），靠 `/var/apps/<app>` 存在 + `/vol*/@appdata` 或 `@apphome` 下它的配置目录。
+
+**为什么不是一键 Connect**：飞牛每个应用是独立系统用户，配置目录 `0700`。magpie（`magpie` 用户）读不到也写不了 Hermes 的 `config.yaml`——这是飞牛的隔离模型，不是 bug。所以接入方式是：
+
+1. Agents 页 Hermes 行有一个 **Launch 方块**（复制按钮），展开后 "On the NAS, as its user" 显示完整命令：
+   ```
+   hermes model set custom --base-url http://127.0.0.1:3425/v1 --api-key <key> --model magpie/<模型>
+   ```
+   key 是为它自动建的网关 key（名字里带 `hermes-fnos`），模型取目录里的第一个。
+2. 用户在 NAS 上以 `trim.hermes` 身份跑这一条——Hermes 自己的 Web 终端，或管理员 `runuser -u trim.hermes -- <命令>`。之后 Hermes 的请求就走 magpie。
+3. 页面上的 Connect 按钮仍会出现，点击弹对话框解释原因并给同一个复制按钮（`explainFnos`），服务端 `Connect()` 返回 `FnosOtherUserError`（含命令），不会是裸 `permission denied`。
+
+如果管理员把 `magpie` 用户加进了 `trim.hermes` 组且目录给了组写权限，`fnosWritable` 会识别，Connect 就直接写文件——和普通 agent 一样。
+
 ## 升级方式（重要）
+
+**飞牛版没有自动升级**——不是关掉，是不存在：Settings → About 不渲染那 11 行（Update 按钮、自动更新、检查间隔、通道、自动下载、自动重启、下载源、更新源、webhook），头部没有 Update 胶囊，`/api/update` 轮询循环每分钟空转不请求 GitHub，`magpie update` CLI 报错指向应用中心。Version 行只显示版本号 + 一句 "由飞牛应用中心更新"。
 
 **只走 fpk，禁止 magpie 自更新。** 包内二进制由 `fnpack build` 生成并带上 fnOS 登录态（`MAGPIE_WEB_SIGN_IN=fnos`）；上游发布的二进制不认识这个值，替换后会在启动时直接退出：
 

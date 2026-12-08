@@ -25,6 +25,7 @@ import (
 	"github.com/klauspost/compress/gzhttp"
 	"github.com/klauspost/compress/gzip"
 
+	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
@@ -146,6 +147,11 @@ func StartWeb(addr, version string) (*Web, error) {
 	box, err := webBoxSignIn()
 	if err != nil {
 		return nil, err
+	}
+	// a fnOS app finds the agents installed beside it on the NAS
+	// (agent/fnos.go): told once here, where the sign-in is known
+	if FnosApp() {
+		agent.FnosApp(true)
 	}
 	// where a browser turned away finds the key
 	where := "the k= in the link magpie printed when it started (docker logs shows it for a container, magpie daemon web for the service)"

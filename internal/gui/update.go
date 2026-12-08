@@ -254,6 +254,10 @@ func (u *updater) start() {
 			s := settings.Load()
 			now := time.Now()
 			open := fetchOpen(urgent, update.FetchedAt(), updateNow())
+			if FnosApp() { // nothing to ask for, fetch or restart into
+				time.Sleep(time.Minute)
+				continue
+			}
 			if updateDue(s, last, now) || fetchDue(s, st, retry, open, last, now) {
 				u.checkByClock()
 			}
@@ -416,6 +420,9 @@ type packagedJSON struct {
 // check is Settings' Check: it asks the feed and, when it can, stages
 // the new version at once.
 func (u *updater) check() {
+	if FnosApp() { // a check asked for would reach the feed and find a binary the fpk can't use
+		return
+	}
 	if u.beginAsked() {
 		u.run()
 	} else {
@@ -598,7 +605,7 @@ func (u *updater) latestStale() bool {
 // stale "latest", unless automatic updates are off. It doesn't wait for
 // the answer: the row shows checking, and reads again.
 func (u *updater) refreshLatest(s settings.Settings) {
-	if s.NoAutoUpdate {
+	if s.NoAutoUpdate || FnosApp() {
 		return
 	}
 	u.mu.Lock()

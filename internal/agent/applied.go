@@ -746,6 +746,9 @@ func (a *Agent) ConnectHow() (c Connection, err error) {
 	if len(a.Fields) == 0 || a.Wired() {
 		return Connection{How: "kept"}, nil
 	}
+	if a.connectHook != nil {
+		return a.connectHook()
+	}
 	return a.connect()
 }
 
