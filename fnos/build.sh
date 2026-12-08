@@ -75,7 +75,11 @@ done
 # is put back on the way out, build or no build: a manifest left at the
 # built version is a dirty tree, and the next describe says -dirty.
 MANIFEST_ORIG="$(cat "$PKG/manifest")"
-restore_tree() { printf '%s\n' "$MANIFEST_ORIG" > "$PKG/manifest"; chmod 755 "$PKG/cmd/"* 2>/dev/null; }
+CMD_MODES="$(cd "$PKG/cmd" && stat -c '%n %a' *)"
+restore_tree() {
+  printf '%s\n' "$MANIFEST_ORIG" > "$PKG/manifest"
+  echo "$CMD_MODES" | while read -r f m; do chmod "$m" "$PKG/cmd/$f" 2>/dev/null; done
+}
 trap restore_tree EXIT
 
 # the manifest names the semver built; the exact git describe goes in the
