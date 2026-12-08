@@ -7,7 +7,7 @@
         "helpText": "Magpie 的管理页面始终通过飞牛统一网关 (/app/magpie) 访问，并使用飞牛登录态，此选项只影响 OpenAI 兼容 API 网关 (端口 3425) 的监听范围。"
       },
       {
-        "type": "select",
+        "type": "radio",
         "field": "wizard_gateway_listen",
         "label": "API 网关监听",
         "initValue": "local",

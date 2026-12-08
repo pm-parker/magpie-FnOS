@@ -81,7 +81,11 @@ start_app() {
     MAGPIE_WEB_SOCKET="$SOCKET_PATH" \
     MAGPIE_WEB_PREFIX="$GATEWAY_PREFIX" \
     nohup "$BIN" web --gateway --no-open --addr "$GATEWAY_ADDR" >> "$LOG_FILE" 2>&1 &
-  echo "$!" > "$PID_FILE"
+  echo "$!" > "$PID_FILE" || {
+    echo "cannot write $PID_FILE" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
+    stop_app
+    exit 1
+  }
   # the gateway's port answers within a few seconds; the page is up with it
   local count=0
   while [ "$count" -lt 30 ]; do

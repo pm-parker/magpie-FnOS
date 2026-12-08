@@ -5,13 +5,28 @@
 # it (fnOS puts wizard_ variables in the environment of this script only),
 # then make sure every data directory exists with the package user's own
 # hands, so first start finds its paths ready.
+#
+# This script never fails the install: fnOS rolls the whole package back
+# when a callback exits non-zero, and a gateway-listen file not written
+# is nothing to roll back for — cmd/main defaults to loopback without it,
+# and cmd/main start is where a real failure reports itself.
 set -u
+ok=0
 LISTEN_FILE="${TRIM_APPCONF}/gateway-listen"
-mkdir -p "${TRIM_APPCONF}" "${TRIM_PKGVAR}/log" "${TRIM_PKGVAR}/config" \
+for d in "${TRIM_APPCONF}" "${TRIM_PKGVAR}/log" "${TRIM_PKGVAR}/config" \
   "${TRIM_PKGVAR}/cache" "${TRIM_PKGVAR}/data" "${TRIM_PKGVAR}/state" \
-  "${TRIM_PKGTMP}" "${TRIM_PKGHOME}" 2>/dev/null
+  "${TRIM_PKGTMP}" "${TRIM_PKGHOME}"; do
+  if ! mkdir -p "$d" 2>>"$TRIM_TEMP_LOGFILE"; then
+    echo "install_callback: mkdir failed: $d" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
+    ok=1
+  fi
+done
 case "${wizard_gateway_listen:-local}" in
-  lan) echo lan > "$LISTEN_FILE" ;;
-  *)   echo local > "$LISTEN_FILE" ;;
+  lan) value=lan ;;
+  *)   value=local ;;
 esac
+if ! echo "$value" > "$LISTEN_FILE" 2>>"$TRIM_TEMP_LOGFILE"; then
+  echo "install_callback: cannot write $LISTEN_FILE (gateway stays loopback)" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
+  ok=1
+fi
 exit 0

@@ -1,15 +1,19 @@
 #!/bin/bash
-# Magpie on fnOS: the settings wizard's choice was accepted — persist it
-# where cmd/main reads it (fnOS puts wizard_ variables in the environment
-# of this script only), and restart the app so the listen address takes.
+# Magpie on fnOS: after a configuration change.
+#
+# Persist the config wizard's gateway-listen choice where cmd/main reads
+# it, then stop the app so fnOS restarts it onto the new setting. Like
+# install_callback, this never fails the flow: the listen file is a
+# preference, not a precondition.
 set -u
 LISTEN_FILE="${TRIM_APPCONF}/gateway-listen"
 mkdir -p "${TRIM_APPCONF}" 2>/dev/null
 case "${wizard_gateway_listen:-local}" in
-  lan) echo lan > "$LISTEN_FILE" ;;
-  *)   echo local > "$LISTEN_FILE" ;;
+  lan) value=lan ;;
+  *)   value=local ;;
 esac
-# a change needs a restart: stop now; fnOS starts the app again after the
-# wizard finishes (and start is a no-op when the choice did not change)
+echo "$value" > "$LISTEN_FILE" 2>>"$TRIM_TEMP_LOGFILE" || {
+  echo "config_callback: cannot write $LISTEN_FILE" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null
+}
 "$(dirname "$0")/main" stop
 exit 0
