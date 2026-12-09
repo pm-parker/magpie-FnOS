@@ -4,31 +4,26 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 )
 
-// FastFlowLM on a fnOS NAS (fnos_reader): the app center's FastFlowLM
-// package runs `flm serve` at 127.0.0.1:52625 (FLM_PORT to move), on the
-// Ryzen AI PC's NPU. It is not a file to read, as the other apps here
-// are: it is a server on this computer, so the reader is alive only when
-// /var/apps/FastFlowLM is (the app installed) and its /v1/models answers
-// (the serve is up) — and what it holds is FastFlowLM itself, a local
-// provider with no key. Found beside the file readers, it shows on the
-// Providers page's discovery banner and imports like one of them.
+// FastFlowLM on a fnOS NAS (fnos_reader): the AI stack's FastFlowLM
+// runs `flm serve` at 127.0.0.1:52625 (FLM_PORT to move), on the Ryzen
+// AI PC's NPU. It is not a file to read, as the other apps here are: it
+// is a server on this computer, so the reader is alive only when
+// /opt/fastflowlm is (the stack installed — the app center lays it
+// there, not in @appcenter) and its /v1/models answers (the serve is
+// up) — and what it holds is FastFlowLM itself, a local provider with no
+// key. Found beside the file readers, it shows on the Providers page's
+// discovery banner and imports like one of them.
 
-// flmAppDir is where the fnOS app center lays the FastFlowLM package:
-// <vol>/@appcenter/FastFlowLM, on the first volume that has it. The
-// volumes are the same /vol1, /vol2… the agent package's fnOS readers
-// walk (agent.FnosVolumes), named here again: provider may not import
-// agent (agent imports gateway imports provider).
+// flmAppDir is where a FastFlowLM install lives: /opt/fastflowlm on a
+// fnOS NAS (the app center lays the stack there, with flm-real under
+// it — nothing in @appcenter). fnosVolumes is not consulted: provider
+// may not import agent (agent imports gateway imports provider).
 func flmAppDir() string {
-	fs, _ := filepath.Glob("/vol*")
-	for _, v := range fs {
-		p := filepath.Join(v, "@appcenter", "FastFlowLM")
-		if st, err := os.Stat(p); err == nil && st.IsDir() {
-			return p
-		}
+	if st, err := os.Stat("/opt/fastflowlm"); err == nil && st.IsDir() {
+		return "/opt/fastflowlm"
 	}
 	return ""
 }
@@ -65,12 +60,13 @@ func readFLM(path string) ([]AppImport, error) {
 	return []AppImport{{Ref: "flm", From: "FastFlowLM · NPU", Provider: pr}}, nil
 }
 
-// flmPath is the reader's path: the app's folder in the volume's
-// @appcenter, "" when the app isn't installed — importSources takes that
+// flmPath is the reader's path: the stack's install folder (/opt on a
+// fnOS NAS — the binary is flm-real under it, and nothing lays the app
+// in @appcenter), "" when it isn't installed — importSources takes that
 // as not found, as it takes a file reader's missing path.
 func flmPath() string {
-	if p := flmAppDir(); p != "" {
-		return p + "/flm"
+	if st, err := os.Stat("/opt/fastflowlm"); err == nil && st.IsDir() {
+		return "/opt/fastflowlm/flm"
 	}
 	return ""
 }
