@@ -344,7 +344,7 @@ func (p Provider) listsDecisions() bool {
 // (llamaCppDecides): it has no Jev of its own, and lists none while it has
 // none.
 func (p Provider) serverMarksDecisions() bool {
-	return p.omlxDecides() || p.mlxServeDecides() || p.ollamaDecides() || p.llamaCppDecides()
+	return p.omlxDecides() || p.mlxServeDecides() || p.ollamaDecides() || p.llamaCppDecides() || p.flmDecides()
 }
 
 // openRouterVariant reports whether model is one of the decision models
@@ -1135,6 +1135,8 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 		list = ollamaDecisions(p.Decide)
 	} else if p.llamaCppDecides() {
 		list = llamaCppDecisions(p.Decide)
+	} else if p.flmDecides() {
+		list = flmDecisions(p.Decide)
 	} else if _, ok := vendorDecision(p.Decide); ok {
 		// Bailian and Ark list their chat models only: the decision model
 		// is asked
@@ -1189,6 +1191,14 @@ func (p Provider) fetchDecide(ctx context.Context) ([]catalog.Model, error) {
 	if p.llamaCppDecides() {
 		// none is an answer too: no model loaded in the server is one
 		ms, err := listedLlamaCppDecide(b)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %s", p.Name, err)
+		}
+		return ms, catalog.SaveLive(decisionsID(p.ID), p.Decide, ms)
+	}
+	if p.flmDecides() {
+		// none is an answer too: the server was started without --decision
+		ms, err := listedFLMDecide(b)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %s", p.Name, err)
 		}

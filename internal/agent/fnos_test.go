@@ -11,7 +11,7 @@ import (
 // fnosBox makes a NAS's tree in a temp folder: /var/apps/<app> for each
 // installed app, and /vol1 with @appcenter, @appdata and @apphome, the
 // agent's config folder in the one it keeps it in. It swaps fnosAppsDir
-// and fnosVolumes for it, and fnosOn for true; the tests put each back.
+// and FnosVolumes for it, and fnosOn for true; the tests put each back.
 func fnosBox(t *testing.T, apps ...string) {
 	t.Helper()
 	root := t.TempDir()
@@ -26,9 +26,9 @@ func fnosBox(t *testing.T, apps ...string) {
 	for _, a := range apps {
 		os.MkdirAll(filepath.Join(root, "apps", a), 0o755)
 	}
-	oldApps, oldVols, oldOn := fnosAppsDir, fnosVolumes, fnosOn
-	fnosAppsDir, fnosVolumes, fnosOn = filepath.Join(root, "apps"), func() []string { return []string{vol} }, func() bool { return true }
-	t.Cleanup(func() { fnosAppsDir, fnosVolumes, fnosOn = oldApps, oldVols, oldOn })
+	oldApps, oldVols, oldOn := fnosAppsDir, FnosVolumes, fnosOn
+	fnosAppsDir, FnosVolumes, fnosOn = filepath.Join(root, "apps"), func() []string { return []string{vol} }, func() bool { return true }
+	t.Cleanup(func() { fnosAppsDir, FnosVolumes, fnosOn = oldApps, oldVols, oldOn })
 }
 
 // fnosAgentIn is the fnOS agent of id in all, or nil.
@@ -55,7 +55,7 @@ func TestFnosFindsTheNasAgents(t *testing.T) {
 	if !h.Detected() {
 		t.Error("listed, and not detected")
 	}
-	want := filepath.Join(fnosVolumes()[0], "@appdata", "trim.hermes", "hermes", "config.yaml")
+	want := filepath.Join(FnosVolumes()[0], "@appdata", "trim.hermes", "hermes", "config.yaml")
 	if h.Path != want {
 		t.Errorf("Path: %q, not %q", h.Path, want)
 	}
@@ -150,8 +150,8 @@ func TestFnosVolumeNeedsTheAppCenter(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, "vol2", "@appdata", "trim.hermes"), 0o755)
 	os.MkdirAll(filepath.Join(root, "vol3", "@appcenter"), 0o755)
 	os.MkdirAll(filepath.Join(root, "vol3", "@appdata", "trim.hermes", "hermes"), 0o700)
-	old := fnosVolumes
-	fnosVolumes = func() []string {
+	old := FnosVolumes
+	FnosVolumes = func() []string {
 		fs, _ := filepath.Glob(filepath.Join(root, "vol*"))
 		var out []string
 		for _, v := range fs {
@@ -161,7 +161,7 @@ func TestFnosVolumeNeedsTheAppCenter(t *testing.T) {
 		}
 		return out
 	}
-	t.Cleanup(func() { fnosVolumes = old })
+	t.Cleanup(func() { FnosVolumes = old })
 	if a := fnosHomeOf(fnosAgents[0]); a != filepath.Join(root, "vol3", "@appdata", "trim.hermes") {
 		t.Errorf("home: %q", a)
 	}
@@ -171,6 +171,11 @@ func TestFnosVolumeNeedsTheAppCenter(t *testing.T) {
 // is the app's user's alone (0700, another's): Connect says so, with the
 // line to run as that user, and never a bare permission denied.
 func TestFnosConnectSaysWhoseItIs(t *testing.T) {
+	// the box alone leaves the machine's own config visible, and any
+	// provider on it gives Connect a model to give (no NoModelsError,
+	// and no fnOS error on the unwritable folder either): the same home
+	// the other connect tests read from
+	syncHome(t)
 	fnosBox(t, "trim.hermes")
 	h := fnosAgentIn(fnosAgentsList(), "hermes@fnos:trim.hermes")
 	if h == nil {
@@ -178,12 +183,17 @@ func TestFnosConnectSaysWhoseItIs(t *testing.T) {
 	}
 	// the test runs as its own user, and the box's folders are its own:
 	// writable, so Connect is the plain connect, which needs a model
-	// (NoModelsError, as anywhere) — not the fnOS error
+	// (NoModelsError, as anywhere) — not the fnOS error. When the catalog
+	// has models (another test's saved providers kept, same stamp), the
+	// plain connect succeeds and writes the config: unwired again, or the
+	// second Connect below is "kept" before its hook is asked.
 	err := h.Connect()
 	var other *FnosOtherUserError
 	if errors.As(err, &other) {
 		t.Fatalf("writable folder, and the fnOS error: %v", err)
 	}
+	os.Remove(h.Path)
+	h.Disconnect()
 	t.Logf("writable: %T %v", err, err)
 	// a folder of another's mode: 0700 with no write bit for magpie's
 	// user, as the NAS's is — made so by the mode alone, since the test

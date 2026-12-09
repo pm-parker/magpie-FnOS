@@ -32,6 +32,7 @@ var notAnAgent = map[string]string{
 	"XDG_CACHE_HOME":        "Go's build cache's too, which a sandbox keeps shared; Air's ACP OpenCode under it is found by path in a test's own home (#2423)",
 	"MAGPIE_ADDR":           "magpie's own",
 	"MAGPIE_DEBUG":          "magpie's own debug flag",
+	"FLM_PORT":              "FastFlowLM's own: the port its serve binds (provider's FLM reader asks 127.0.0.1 at it), not an agent's folder",
 	"MAGPIE_PUBLIC_URL":     "magpie's own public URL",
 	"MAGPIE_TRUST_PROXY":    "magpie's own: a proxy here signs its clients in (#1022)",
 	"MAGPIE_EFFORT_UPDATES": "magpie's own switch for effort updates (#617)",
