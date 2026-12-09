@@ -8,7 +8,25 @@ set -u
 case "${wizard_keep_data:-keep}" in
   keep|yes|true|1) ;;
   *)
-    rm -rf "${TRIM_PKGVAR:?}"/* "${TRIM_PKGHOME:?}"/* 2>/dev/null
+    # rm -rf only under the folders fnOS gave this package: the env's
+    # value is checked to be where the package's variable data lives
+    # (/var/apps/<name>/... or the @app* folder beside it), not just
+    # non-empty — a mistyped or hostile value must not name a folder
+    # the package has no business in (audit #8). fnOS sets the TRIM_*
+    # values itself; a wrong one here is an install environment gone
+    # wrong, and wiping nothing is the safe side to land on — so one
+    # folder refusing the check leaves both alone.
+    ok=1
+    for d in "${TRIM_PKGVAR:?}" "${TRIM_PKGHOME:?}"; do
+      case "$d" in
+        /var/apps/*|/vol*/@appdata/*|/vol*/@apphome/*) ;;
+        *)
+          ok=0
+          echo "$(date '+%Y-%m-%d %H:%M:%S') uninstall: $d is not a package data folder; leaving the data alone" >> "${TRIM_TEMP_LOGFILE:-/dev/null}"
+          ;;
+      esac
+    done
+    [ "$ok" = 1 ] && rm -rf "${TRIM_PKGVAR:?}"/* "${TRIM_PKGHOME:?}"/* 2>/dev/null
     ;;
 esac
 exit 0

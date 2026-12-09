@@ -194,6 +194,15 @@ func TestFnosPrefixServesThePageUnderIt(t *testing.T) {
 	if w := fnosCall(t, h, "GET", "/app/magpie", over(fnosSignedIn, fnosPage...)...); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/app/magpie/" {
 		t.Errorf("/app/magpie: %d, Location %q", w.Code, w.Header().Get("Location"))
 	}
+	// a .. segment under the prefix reads past it once stripped; the
+	// wrapper refuses it itself, not counting on the mux's cleaning
+	// (audit #12)
+	for _, p := range []string{"/app/magpie/../api/settings", "/app/magpie/api/..", "/app/magpie/x/../../api/settings"} {
+		reached = false
+		if w := fnosCall(t, h, "GET", p, fnosSignedIn...); w.Code != http.StatusNotFound || reached {
+			t.Errorf("%s: %d, reached %v", p, w.Code, reached)
+		}
+	}
 	// a redirect the page sends gets the prefix back on
 	redirecting := underPrefix(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		http.Redirect(rw, r, "/?view=x", http.StatusSeeOther)
@@ -274,6 +283,27 @@ func TestFnosPageOnItsSocket(t *testing.T) {
 
 // fnos is refused without the socket: on a TCP port any process on the NAS
 // could send the headers it reads.
+// A request with no peer address at all — one built in this process's
+// memory, as a handler's internal ask or a test's httptest.Request is —
+// is not the gateway's: the trust on the admin headers is the socket's
+// dial alone (audit #7).
+func TestFnosSignInNeedsAPeer(t *testing.T) {
+	fnosHome(t)
+	var reached bool
+	h := fnosBox(t, &reached)
+	r := httptest.NewRequest("GET", "/app/magpie/api/settings", nil)
+	r.Header.Set("X-Trim-Userid", "1000")
+	r.Header.Set("X-Trim-Isadmin", "true")
+	r.Header.Set("X-Trim-Username", "admin")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.RemoteAddr = ""
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized || reached {
+		t.Errorf("a request with no peer: %d, reached %v (the admin headers must not count)", w.Code, reached)
+	}
+}
+
 func TestFnosSignInNeedsTheSocket(t *testing.T) {
 	onePortHome(t)
 	t.Setenv("MAGPIE_WEB_SIGN_IN", "fnos")

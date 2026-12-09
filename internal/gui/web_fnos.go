@@ -124,10 +124,15 @@ func fnosAccount(name, uid string) string {
 // the app's Unix socket: which the socket's own name, the peer's
 // (the empty name, as Go gives it for an unnamed peer socket) or "@" —
 // and not a TCP address, which a socket never has. An address it can't
-// read as either is not.
+// read as either is not. The empty string is not either: a peer with no
+// address at all is a request built in this process's memory (a test's,
+// or a handler's internal ask), which the gateway's trust is not for —
+// the gateway's dial has a name, unnamed or the socket's path (audit #7:
+// it trusted "" too, and a handler could then put the admin headers on
+// an ask of its own).
 func fnosPeer(addr string) bool {
 	if addr == "" {
-		return true
+		return false
 	}
 	// Go's http server on a Unix socket gives RemoteAddr as "@" for a
 	// peer with no name (an unnamed socket, as the gateway's is), or as

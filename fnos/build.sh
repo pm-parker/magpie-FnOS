@@ -115,3 +115,10 @@ command -v fnpack >/dev/null || {
  fi)
 mv -f "$PKG"/*.fpk "$DIST"/ 2>/dev/null || true
 ls -l "$DIST"
+
+# fnOS's app center strips the executable bit from entries owned by a
+# non-zero uid (install dies 10238, "permission denied"), and fnpack
+# fills the tars with the building user's: rootify the fpk in place —
+# the whole point of fnos/rootify-fpk.py, which lived beside the build
+# and was run by hand too easily forgotten (audit #9).
+python3 "$ROOT/fnos/rootify-fpk.py" "$DIST/magpie.fpk" "$DIST/magpie.fpk" || exit 1

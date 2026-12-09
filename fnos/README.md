@@ -20,7 +20,7 @@
 - **免 key 打开**：NAS 的管理员从桌面打开应用即已登录——fnOS 网关校验过飞牛账号，页面信任它（socket 只有网关能拨，包外进程不可写）。普通 fnOS 用户被拒绝（401），magpie 的页面本就只有管理员用。
 - **数据不丢**：全部状态（供应商密钥、路由、用量 SQLite、日志）落在应用数据目录 `@appdata`（脚本把 `XDG_CONFIG_HOME` 等指过去），升级保留，卸载时可选保留或删除（卸载向导的开关）。
 - **无 root 运行**：`config/privilege` 声明 `run-as=package`（专用 magpie 用户），符合上架要求。
-- **双架构**：一个包带 `target/bin/amd64/magpie` 和 `target/bin/arm64/magpie`（`platform=all`），启动脚本按 `TRIM_SYS_ARCH` 选。
+- **双架构**：一个包带 `app/bin/amd64/magpie` 和 `app/bin/arm64/magpie`（`platform=all`），启动脚本按 `TRIM_SYS_ARCH` 选。fpk 内是 `app/bin`，装到 NAS 后即 `target/bin`（`target` 指向 `@appcenter` 安装目录的软链）——两处说的是同一份二进制。
 
 ## 从源码构建
 
@@ -52,7 +52,7 @@ fnos/magpie/
 ├── ICON.PNG / ICON_256.PNG
 ├── app/ui/config          # 桌面入口：统一网关 /app/magpie → app.sock
 │   └── images/            # 入口图标 64/256
-├── target/bin/{amd64,arm64}/magpie   # 构建产物（build.sh 放入）
+├── app/bin/{amd64,arm64}/magpie      # 构建产物（build.sh 放入；装后为 target/bin）
 ├── cmd/
 │   ├── main               # start/stop/status；选架构、设 XDG、起 web --gateway
 │   ├── upgrade_init       # 升级前停进程（幂等）

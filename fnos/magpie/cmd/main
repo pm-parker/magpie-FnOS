@@ -83,11 +83,17 @@ start_app() {
   fi
   # the port is ours to claim: an install fails as "unknown reason"
   # when another magpie (an older fpk's, or a self-updated orphan) is
-  # still listening, so say so plainly and stop that one
-  other="$(ss -tlnp 2>/dev/null | grep -F "${GATEWAY_ADDR##*:}" | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)"
-  if [ -n "$other" ] && [ "$other" != "$$" ]; then
+  # still listening, so say so plainly and stop that one. The match is
+  # the full local address (127.0.0.1:3425 or 0.0.0.0:3425, as the
+  # wizard's listen names it), not the port alone: "3425" matches a
+  # listener at 13425 or 34250 too, and that process has nothing of
+  # ours in it (audit #2). And only a process whose comm is magpie is
+  # killed: the port being held by anything else is an error to read
+  # in the log, not a process to shoot.
+  other="$(ss -tlnp 2>/dev/null | grep -F "${GATEWAY_ADDR}" | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)"
+  if [ -n "$other" ] && [ "$other" != "$$" ] && [ "$(ps -o comm= -p "$other" 2>/dev/null)" = "magpie" ]; then
     if [ "$(cat "$PID_FILE" 2>/dev/null)" != "$other" ]; then
-      log_msg "port ${GATEWAY_ADDR##*:} is held by pid $other ($(ps -o comm= -p "$other" 2>/dev/null)); stopping it"
+      log_msg "port ${GATEWAY_ADDR} is held by pid $other ($(ps -o comm= -p "$other" 2>/dev/null)); stopping it"
       kill -TERM "$other" 2>>"$LOG_FILE" || true
       sleep 2
       kill -KILL "$other" 2>>"$LOG_FILE" 2>/dev/null || true

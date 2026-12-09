@@ -90,6 +90,14 @@ func underPrefix(next http.Handler) http.Handler {
 			http.NotFound(rw, r)
 			return
 		}
+		// a .. segment under the prefix would read past it once stripped
+		// ("/app/magpie/../x" strips to "/../x"); Go's mux cleans and
+		// redirects such paths before the routes see them, but said here
+		// too, so the wrapper stands on its own (audit #12)
+		if strings.Contains(r.URL.Path, "/../") || strings.HasSuffix(r.URL.Path, "/..") {
+			http.NotFound(rw, r)
+			return
+		}
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
 		r.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, prefix)
 		if r.URL.Path == "" {
