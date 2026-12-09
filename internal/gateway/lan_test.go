@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -295,6 +296,77 @@ func TestLazyCatPublicURL(t *testing.T) {
 // addresses are the host's: they aren't said to be a container's own. A
 // container on a bridge network has its eth0 alone (jiezhengj on Discord:
 // magpie in Docker on a NAS).
+// bridgeIface is by the name's pattern, and no broader: OpenWrt's br-lan is
+// a router's LAN, where its one reachable address is.
+func TestBridgeIface(t *testing.T) {
+	for name, want := range map[string]bool{
+		"lo": false, "eth0": false, "enp101s0-ovs": false, "tailscale0": false, "heiyu-0": false, "ovs-system": false,
+		"docker0": true, "cni-podman0": true,
+		"br-27c04cfd1bba": true, "br-f53f22c0ca2d": true,
+		"veth18567ccf3a": true, "veth18567cc": true,
+		"br-lan": false, "br0": false, "br-Guest-5G": false, "br-": false, "br-27c04cfd1bbz": false, "br-27c04cfd1bba0": false,
+		"veth": false, "veth1": false, "veth-eth0": false,
+	} {
+		if got := bridgeIface(name); got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+}
+
+// hostIPs is by the interfaces, and a container runtime's bridges are
+// left out: their addresses are the containers' network's own, reached
+// by no other machine. The interfaces are the NAS's it was seen on: 17
+// containers, 18 bridges, one LAN address.
+func TestHostIPsLeavesTheBridgesOut(t *testing.T) {
+	up := net.FlagUp
+	ifs := []net.Interface{
+		{Name: "lo", Flags: up | net.FlagLoopback},
+		{Name: "enp101s0-ovs", Flags: up},
+		{Name: "tailscale0", Flags: up},
+		{Name: "br-lan", Flags: up},
+		{Name: "docker0", Flags: up},
+		{Name: "br-27c04cfd1bba", Flags: up},
+		{Name: "br-b00e8089ff6b", Flags: up},
+		{Name: "veth18567ccf3a", Flags: up},
+		{Name: "enp102s0", Flags: 0}, // down: not even asked
+	}
+	addrs := map[string][]net.IPNet{
+		"lo":                 {cidr("127.0.0.1/8")},
+		"enp101s0-ovs":      {cidr("192.168.11.147/24")},
+		"tailscale0":        {cidr("100.64.0.7/32")},
+		"br-lan":            {cidr("192.168.1.1/24")},
+		"docker0":           {cidr("172.17.0.1/16")},
+		"br-27c04cfd1bba":   {cidr("172.25.0.1/16")},
+		"br-b00e8089ff6b":   {cidr("192.168.32.1/20")},
+		"veth18567ccf3a":    {cidr("169.254.1.1/32")},
+		"enp102s0":          {cidr("10.9.9.9/24")},
+	}
+	got := hostIPsOf(ifs, func(i net.Interface) ([]net.Addr, error) {
+		var out []net.Addr
+		for _, n := range addrs[i.Name] {
+			if i.Name == "enp102s0" {
+				t.Errorf("a down interface was asked for its addresses")
+			}
+			out = append(out, &n)
+		}
+		return out, nil
+	})
+	want := []string{"192.168.11.147", "100.64.0.7", "192.168.1.1"}
+	var names []string
+	for _, ip := range got {
+		names = append(names, ip.String())
+	}
+	if strings.Join(names, " ") != strings.Join(want, " ") {
+		t.Errorf("got %v, want %v: the bridges' 172.x and 192.168.32.1 and the veth's must be gone", names, want)
+	}
+}
+
+func cidr(s string) net.IPNet {
+	_, n, _ := net.ParseCIDR(s)
+	ip, _, _ := net.ParseCIDR(s)
+	return net.IPNet{IP: ip, Mask: n.Mask}
+}
+
 func TestHostNetwork(t *testing.T) {
 	for _, c := range []struct {
 		names []string

@@ -487,17 +487,65 @@ func PublicURLs(urls []string) []string {
 	return out
 }
 
+// bridgeIface says whether the interface is a container runtime's: Docker's
+// and Podman's default bridge (docker0), a compose network's (br- followed
+// by twelve hex digits), or a veth pair's end (veth and eleven). Named
+// by the pattern, not by the br- prefix alone: OpenWrt's LAN bridge is
+// br-lan, and a router running magpie lists its one address from it.
+func bridgeIface(name string) bool {
+	if name == "docker0" || strings.HasPrefix(name, "cni-podman") {
+		return true
+	}
+	if s, ok := strings.CutPrefix(name, "br-"); ok && hexDigits(s, 12, 12) {
+		return true
+	}
+	// a veth's end: veth and hex, as long as the kernel's 15 characters
+	// leave room for (docker names it by the peer's id, cut to fit)
+	if s, ok := strings.CutPrefix(name, "veth"); ok && hexDigits(s, 6, 11) {
+		return true
+	}
+	return false
+}
+
+// hexDigits says s is between least and most hex digits — by the
+// characters, not by a decode (a decode wants pairs, and docker cuts a
+// veth's id to seven).
+func hexDigits(s string, least, most int) bool {
+	if len(s) < least || len(s) > most {
+		return false
+	}
+	for _, c := range s {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return false
+		}
+	}
+	return true
+}
+
 // hostIPs are the addresses on this computer's interfaces that are up,
-// loopback's left out; a variable for the tests.
+// loopback's left out; a variable for the tests. Container runtimes'
+// bridges are left out too (bridgeIface): a NAS or a desktop running
+// containers has one br-<id> per Docker network, each with a 172.x.0.1
+// of its own, and no other machine reaches this computer at any of them
+// — only the containers on that network do. Seen on a NAS running 17
+// containers: the gateway page's Share on local network listed 18 of
+// them, and the one address a phone or a laptop could use was the second
+// row.
 var hostIPs = func() []net.IP {
-	var out []net.IP
 	ifs, _ := net.Interfaces()
+	return hostIPsOf(ifs, func(i net.Interface) ([]net.Addr, error) { return i.Addrs() })
+}
+
+// hostIPsOf is hostIPs of the interfaces given, each asked for its
+// addresses by addrs.
+func hostIPsOf(ifs []net.Interface, addrs func(net.Interface) ([]net.Addr, error)) []net.IP {
+	var out []net.IP
 	for _, i := range ifs {
-		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || bridgeIface(i.Name) {
 			continue
 		}
-		addrs, _ := i.Addrs()
-		for _, a := range addrs {
+		list, _ := addrs(i)
+		for _, a := range list {
 			if n, ok := a.(*net.IPNet); ok {
 				out = append(out, n.IP)
 			}
