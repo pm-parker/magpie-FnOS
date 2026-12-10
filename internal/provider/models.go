@@ -579,6 +579,20 @@ func relistPicks(q *Provider, now map[string]bool) bool {
 // fetch is Fetch without the picks looked after. A Remote magpie's list
 // also tells whether it is this magpie (noteSelf), and that magpie is
 // asked whether it serves its MCP router (noteRemoteHub).
+// flmRefused says the errors are a connection refused at FastFlowLM's
+// local server — the serve isn't running. Go dials each address
+// "localhost" resolves to and reports the first's error, so the refusals
+// name [::1] and 127.0.0.1 alike (fnOS resolves localhost to ::1 first).
+func flmRefused(errs []string) bool {
+	refused := 0
+	for _, e := range errs {
+		if strings.Contains(e, "connect: connection refused") {
+			refused++
+		}
+	}
+	return refused == len(errs) && refused > 0
+}
+
 func (p Provider) fetch(ctx context.Context) ([]catalog.Model, error) {
 	ms, err := p.fetchList(ctx)
 	if err != nil && p.IsRemoteMagpie() {
@@ -1161,14 +1175,20 @@ func (p Provider) fetchOne(ctx context.Context) (fetched, error) {
 			add(m)
 		}
 	}
-	if base == "" {
+if base == "" {
 		if len(errs) == 0 {
 			return fetched{}, errorf("%s has no endpoint to ask", p.Name)
+		}
+		// FastFlowLM down is a fnOS app to start, not ids to type: its
+		// local server is the app center's FastFlowLM package, and a
+		// refused connection there means the app isn't running (nostart)
+		if p.Preset == FLMPreset && flmRefused(errs) {
+			return fetched{}, catalog.ListsFailed{Msg: fmt.Sprintf("%s 没有在运行 — 它的本地服务没人监听（应用中心里 FastFlowLM 是“未启动”）。到飞牛应用中心启动 FastFlowLM，再回来刷新模型列表", p.Name), Status: refused}
 		}
 		// the endpoints are kept as they were: a vendor with no list (or one
 		// that wants what the key can't give) still serves the models typed in
 		return fetched{}, catalog.ListsFailed{Msg: fmt.Sprintf("%s — type its model ids in by hand, or give the URL its list is at", strings.Join(errs, "; ")), Status: refused}
-	}
+}
 	if len(dead) > 0 {
 		kept, saved := p.keepDeadSides(dead, sides)
 		for _, m := range kept {
