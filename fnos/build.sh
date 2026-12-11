@@ -108,17 +108,31 @@ command -v fnpack >/dev/null || {
   echo "The binaries are built and laid down in $PKG/app/bin/ already." >&2
   exit 1
 }
-(cd "$PKG" && rm -f ./*.fpk && if [ "$SIGN" = 1 ]; then
-   fnpack build --directory "$PKG"
- else
-   fnpack build --directory "$PKG" --nosign
- fi)
-mv -f "$PKG"/*.fpk "$DIST"/ 2>/dev/null || true
-ls -l "$DIST"
 
-# fnOS's app center strips the executable bit from entries owned by a
-# non-zero uid (install dies 10238, "permission denied"), and fnpack
-# fills the tars with the building user's: rootify the fpk in place —
-# the whole point of fnos/rootify-fpk.py, which lived beside the build
-# and was run by hand too easily forgotten (audit #9).
-python3 "$ROOT/fnos/rootify-fpk.py" "$DIST/magpie.fpk" "$DIST/magpie.fpk" || exit 1
+# fnOS's app center extracts the fpk and runs cmd/* as root; an entry owned
+# by a non-zero uid gets its executable bit stripped (install dies with
+# "fork/exec .../cmd/install_init: permission denied", 10238 in the web UI).
+# fnpack tars whatever uid the files have, so it runs as root inside a user
+# namespace (unshare -r: no real root, no fakeroot): every entry, including
+# the ones inside app.tgz, is uid 0 the moment fnpack hashes and signs it.
+# Rewriting the tar afterwards (the old rootify-fpk.py) changed app.tgz's
+# bytes under the signature, and a signed package then fails its own
+# checksum check (app center: "app.tgz: checksum mismatch", code 10900).
+# Where unshare -r is unavailable the fallback is --nosign plus the
+# rewrite: an unsigned package has no checksums to break, and is what
+# "local debugging only" means on fnpack's --nosign.
+if unshare -r --map-root-user true 2>/dev/null; then
+  PACK=(unshare -r --map-root-user fnpack build --directory "$PKG")
+else
+  echo "unshare -r unavailable: building an UNSIGNED package (rootify-fpk.py rewrites it; the app center will ask to confirm the missing signature)" >&2
+  SIGN=0
+  PACK=(fnpack build --directory "$PKG")
+fi
+(cd "$PKG" && rm -f ./*.fpk && if [ "$SIGN" = 1 ]; then "${PACK[@]}"; else "${PACK[@]}" --nosign; fi)
+mv -f "$PKG"/*.fpk "$DIST"/ 2>/dev/null || true
+[ "$SIGN" = 1 ] || python3 "$ROOT/fnos/rootify-fpk.py" "$DIST/magpie.fpk" "$DIST/magpie.fpk"
+
+# The signature is only as good as the bytes under it: verify every hash in
+# checksums.json against the package as it will be installed.
+python3 "$ROOT/fnos/verify-fpk.py" "$DIST/magpie.fpk" || exit 1
+ls -l "$DIST"

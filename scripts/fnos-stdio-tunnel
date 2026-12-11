@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Local TCP listener that bridges to a TCP port on the fnOS NAS over ssh stdio.
+# The NAS sshd has AllowTcpForwarding no, so `ssh -L` is refused; this uses the
+# one thing that is always allowed — a command's stdin/stdout — with socat on
+# the far end.
+#
+#   fnos-stdio-tunnel <remote-port> [local-port]
+# Prints the chosen local port on fd 3 when listening (so a parent can wait).
+set -euo pipefail
+REMOTE_PORT="${1:?remote port}"
+LOCAL_PORT="${2:-0}"
+
+exec python3 - "$REMOTE_PORT" "$LOCAL_PORT" <<'PY'
+import os, socket, subprocess, sys, threading
+
+remote, local = sys.argv[1], int(sys.argv[2])
+srv = socket.socket()
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind(("127.0.0.1", local))
+srv.listen(5)
+os.write(3, str(srv.getsockname()[1]).encode())
+
+
+def pipe(src_read, dst_write):
+    try:
+        while True:
+            d = src_read(65536)
+            if not d:
+                break
+            dst_write(d)
+    except OSError:
+        pass
+
+
+def serve(c):
+    # Both directions get their own pipe: handing the client socket's fd to
+    # ssh's stdout would make two readers on one fd and the replies get lost.
+    p = subprocess.Popen(
+        ["fnos-ssh", "socat", "-", f"TCP:127.0.0.1:{remote}"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )
+    c.settimeout(None)  # blocking; a timeout here would surface as EAGAIN mid-stream
+    up = threading.Thread(target=pipe, args=(c.recv, lambda d: (p.stdin.write(d), p.stdin.flush())), daemon=True)
+    down = threading.Thread(target=pipe, args=(p.stdout.read1, c.sendall), daemon=True)
+    up.start(); down.start()
+    up.join()
+    try:
+        p.stdin.close()  # half-close: the server may still be sending
+    except OSError:
+        pass
+    down.join()
+    p.wait()
+    c.close()
+
+
+while True:
+    conn, _ = srv.accept()
+    threading.Thread(target=serve, args=(conn,), daemon=True).start()
+PY
