@@ -88,7 +88,6 @@ var appReaders = []struct {
 	{"cc-switch", "CC Switch", ccSwitchPath, readCCSwitch, false},
 	{"claude-code", "Claude Code", claudeSettingsPath, readClaudeSettings, false},
 	{"codex", "Codex", codexConfigPath, readCodexConfig, false},
-	{"flm", "FastFlowLM", flmPath, readFLM, false},
 	{"opencode", "OpenCode", openCodeAuthPath, readOpenCodeAuth, true},
 }
 

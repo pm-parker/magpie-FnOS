@@ -41,11 +41,10 @@ func FnosApp(on bool) { fnosOn = func() bool { return on } }
 // /var/apps/<appname>, a link to its @appcenter folder; a var for tests.
 var fnosAppsDir = "/var/apps"
 
-// FnosVolumes are the storage volumes' roots, each holding the app
+// fnosVolumes are the storage volumes' roots, each holding the app
 // center's @appcenter/<app>, @apphome/<app> and @appdata/<app>; a var for
-// tests. fnOS names them vol1, vol2…, mounted at /vol1, /vol2…. The
-// provider package's FLM reader looks in them too (importapps_fnos.go).
-var FnosVolumes = func() []string {
+// tests. fnOS names them vol1, vol2…, mounted at /vol1, /vol2….
+var fnosVolumes = func() []string {
 	fs, _ := filepath.Glob("/vol*")
 	var out []string
 	for _, v := range fs {
@@ -91,7 +90,7 @@ func fnosHomeOf(a fnosAgent) string {
 	if a.underHome {
 		kind = "@apphome"
 	}
-	for _, v := range FnosVolumes() {
+	for _, v := range fnosVolumes() {
 		if d := filepath.Join(v, kind, a.app); isDir(d) {
 			return d
 		}
@@ -178,7 +177,7 @@ func (f *fnosInfo) AdminLine(launch string) string {
 // fnosRuntimeOf names the python that runs the app's CLI, probed where
 // trim.hermes ships it; "" elsewhere.
 func fnosRuntimeOf(app string) string {
-	for _, vol := range FnosVolumes() {
+	for _, vol := range fnosVolumes() {
 		if p := filepath.Join(vol, "@appcenter", app, "runtime", "python", "bin", "python.real"); isFile(p) {
 			return p
 		}

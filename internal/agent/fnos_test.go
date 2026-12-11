@@ -11,7 +11,7 @@ import (
 // fnosBox makes a NAS's tree in a temp folder: /var/apps/<app> for each
 // installed app, and /vol1 with @appcenter, @appdata and @apphome, the
 // agent's config folder in the one it keeps it in. It swaps fnosAppsDir
-// and FnosVolumes for it, and fnosOn for true; the tests put each back.
+// and fnosVolumes for it, and fnosOn for true; the tests put each back.
 func fnosBox(t *testing.T, apps ...string) {
 	t.Helper()
 	root := t.TempDir()
@@ -26,9 +26,9 @@ func fnosBox(t *testing.T, apps ...string) {
 	for _, a := range apps {
 		os.MkdirAll(filepath.Join(root, "apps", a), 0o755)
 	}
-	oldApps, oldVols, oldOn := fnosAppsDir, FnosVolumes, fnosOn
-	fnosAppsDir, FnosVolumes, fnosOn = filepath.Join(root, "apps"), func() []string { return []string{vol} }, func() bool { return true }
-	t.Cleanup(func() { fnosAppsDir, FnosVolumes, fnosOn = oldApps, oldVols, oldOn })
+	oldApps, oldVols, oldOn := fnosAppsDir, fnosVolumes, fnosOn
+	fnosAppsDir, fnosVolumes, fnosOn = filepath.Join(root, "apps"), func() []string { return []string{vol} }, func() bool { return true }
+	t.Cleanup(func() { fnosAppsDir, fnosVolumes, fnosOn = oldApps, oldVols, oldOn })
 }
 
 // fnosAgentIn is the fnOS agent of id in all, or nil.
@@ -55,7 +55,7 @@ func TestFnosFindsTheNasAgents(t *testing.T) {
 	if !h.Detected() {
 		t.Error("listed, and not detected")
 	}
-	want := filepath.Join(FnosVolumes()[0], "@appdata", "trim.hermes", "hermes", "config.yaml")
+	want := filepath.Join(fnosVolumes()[0], "@appdata", "trim.hermes", "hermes", "config.yaml")
 	if h.Path != want {
 		t.Errorf("Path: %q, not %q", h.Path, want)
 	}
@@ -150,8 +150,8 @@ func TestFnosVolumeNeedsTheAppCenter(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, "vol2", "@appdata", "trim.hermes"), 0o755)
 	os.MkdirAll(filepath.Join(root, "vol3", "@appcenter"), 0o755)
 	os.MkdirAll(filepath.Join(root, "vol3", "@appdata", "trim.hermes", "hermes"), 0o700)
-	old := FnosVolumes
-	FnosVolumes = func() []string {
+	old := fnosVolumes
+	fnosVolumes = func() []string {
 		fs, _ := filepath.Glob(filepath.Join(root, "vol*"))
 		var out []string
 		for _, v := range fs {
@@ -161,7 +161,7 @@ func TestFnosVolumeNeedsTheAppCenter(t *testing.T) {
 		}
 		return out
 	}
-	t.Cleanup(func() { FnosVolumes = old })
+	t.Cleanup(func() { fnosVolumes = old })
 	if a := fnosHomeOf(fnosAgents[0]); a != filepath.Join(root, "vol3", "@appdata", "trim.hermes") {
 		t.Errorf("home: %q", a)
 	}

@@ -145,6 +145,15 @@ magpie: MAGPIE_WEB_SIGN_IN is "fnos"; it takes lazycat, or nothing for the key a
 
 ## 踩过的坑（避免重犯）
 
+**FastFlowLM 不是飞牛上能接入的模型源，不要再把它加回来。** 12-09 曾把应用中心的 FastFlowLM 包当成一个「本地推理服务」接进来：预设 `flm`（`localhost:52625`）、Providers 页的发现条、拒连时的「去应用中心启动」提示。真机（8845HS，Phoenix NPU `aie2p`）上探明的事实是：
+
+- `/var/apps/FastFlowLM/cmd/main` 的 `start|stop|status` 全部 `exit 0`，什么都不做；manifest `ctl_stop = false`、`checkport = false`、没有桌面入口。它是一个**安装器包**，`service-setup` 只负责装 `.deb`、铺 XRT runtime 和 udev 规则，然后 `systemctl restart ai_manager.service`。应用中心里它**没有「启动」按钮**，不存在「启动 FastFlowLM」这个动作。
+- `flm serve` 没有任何常驻机制：没有 `flm.service`，`ai_manager` 的二进制里只有一个 `IsFastFlowLMInstalled` 探测，不拉起 serve。所以 52625 端口默认没人监听——`connection refused` 是常态，不是故障。
+- 它自带的 56 个 xclbin **全部是 `-NPU2`（8 列）**，没有 `aie2p`（5 列）的；`model_list.json` 里 `supported_platforms: ["aie2p"]` 指的是模型能跑的平台，不是说编译产物匹配。即使手动起了 serve，加载也一律失败（`DRM_IOCTL_AMDXNA_CREATE_HWCTX IOCTL failed (-22)`，dmesg `Invalid num_col 8`）。
+- 它由系统 AI 栈管理，用户既不能启停，也不该由 magpie 去引导用户启停。
+
+所以飞牛版**不做 FLM 的自动发现、不弹导入条、不写引导文案**；上游的 `flm` 预设如以后合进来，也只保留预设本身，不在飞牛上主动推。magpie 的规则是「拉取模型列表失败就不改任何状态」，一张坏掉的 provider 卡会把旧列表里的几十个模型永久挂在选择器里——接入一个永远走不通的源，代价是持续误导。
+
 **fnOS 的环境变量名以真机为准，不要凭印象。** 真机 `install_init` 里 `env | grep TRIM_` 给出的完整集合是：
 `TRIM_APPDEST / TRIM_APPDEST_VOL / TRIM_APPNAME / TRIM_APPVER / TRIM_APP_STATUS / TRIM_DATA_ACCESSIBLE_PATHS / TRIM_DATA_SHARE_PATHS / TRIM_GID / TRIM_GROUPNAME / TRIM_KERNEL_VERSION / TRIM_PKGETC / TRIM_PKGHOME / TRIM_PKGINST_TEMP_DIR / TRIM_PKGMETA / TRIM_PKGTMP / TRIM_PKGVAR / TRIM_RUN_GID / TRIM_RUN_GROUPNAME / TRIM_RUN_UID / TRIM_RUN_USERNAME / TRIM_SERVICE_PORT / TRIM_SYS_ARCH / TRIM_TEMP_LOGFILE / TRIM_UID / TRIM_USERNAME`。
 

@@ -911,20 +911,12 @@ var presets = []PresetDef{
 	{ID: GPUStackPreset, Name: "GPUStack", Icon: "gpustack", Kind: KindLocal,
 		Chat: "http://localhost/v1",
 		Note: "your own server and API key", Website: "https://github.com/gpustack/gpustack"},
+	// its decision models (Clef, Clef-Flash, Kev, Laya, D1), served at
+	// /v1/systemone, are marked by capabilities in /v1/models (mlxserve_decide.go)
 	{ID: MLXServePreset, Name: "MLX-Serve", Icon: "mlx-serve", Kind: KindLocal, NoKey: true,
 		Chat: "http://localhost:11234/v1", Responses: "http://localhost:11234/v1", Anthropic: "http://localhost:11234",
 		Decide: "http://localhost:11234/v1",
 		Note:   "local server, port 11234 by default", Website: "https://github.com/ddalcu/mlx-serve"},
-	// FastFlowLM (github.com/RockWithYou/FastFlowLM, ROCm's own for AMD's
-	// NPU) serves OpenAI's API at /v1 on port 52625, its models on the
-	// NPU of a Ryzen AI PC (flm_decide.go). Its decision models, the d3
-	// family, are at /v1/systemone only when the server was started with
-	// --decision. On fnOS the app center's FastFlowLM is found and offered
-	// as a card (gui/fnos.go).
-	{ID: FLMPreset, Name: "FastFlowLM", Icon: "flm", Kind: KindLocal, NoKey: true,
-		Chat: "http://localhost:52625/v1",
-		Decide: "http://localhost:52625/v1",
-		Note:   "AMD NPU · local server, port 52625 by default", Website: "https://github.com/RockWithYou/FastFlowLM"},
 	// llama.cpp's llama-server (github.com/ggml-org/llama.cpp,
 	// tools/server): Chat at /v1, Anthropic Messages at /v1/messages (the
 	// root here), no key unless started with --api-key. Port 9931 since
