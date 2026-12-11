@@ -47,8 +47,17 @@ def main(path: str) -> int:
 
     # The version in the package is authoritative; fall back to the task's.
     info = c.http("GET", f"/v1/update/info?appName={APP}&updateVersion={version}&packageType={package_type}")[1]
-    fp = ((info.get("data") or {}).get("fingerprint")) or ""
-    print(f"    update/info: code={info.get('code')} fingerprint={'yes' if fp else 'none'}")
+    # A developer certificate the NAS has not trusted comes back as
+    # status "invalid" / reason "certificate_rejected": the install still
+    # goes through, but only if the task carries this fingerprint as
+    # signatureConfirmation. Without it the task fails at once with
+    # 10900 and an empty outputText, which is what it did.
+    pv = (info.get("data") or {}).get("packageVerification") or {}
+    fp = pv.get("fingerprint") or ""
+    print(f"    update/info: code={info.get('code')} verification={pv.get('status')}/{pv.get('reason')} "
+          f"fingerprint={'yes' if fp else 'none'} confirmation={'required' if pv.get('requiresConfirmation') else 'no'}")
+    if pv.get("requiresConfirmation") and not fp:
+        raise RuntimeError("update/info asks for a signature confirmation but gives no fingerprint")
 
     body = {
         "appName": APP,
@@ -65,14 +74,19 @@ def main(path: str) -> int:
         return 1
     update_id = (r.get("data") or {}).get("taskId")
 
-    for _ in range(180):
-        s = c.http("POST", "/v1/update/status", body={"taskId": update_id})[1] if update_id else {}
+    last = None
+    for _ in range(300):
+        code, s = c.http("POST", "/v1/update/status", body={"taskId": update_id})
         d = s.get("data") or {}
-        # 2 = done, anything above 2 = an error code from the installer
-        if d.get("status") in (2, 3, 4, 5):
-            print(f"    update/status: {json.dumps(s, ensure_ascii=False)[:300]}")
+        # status: 1 running, 2 done, 3 failed (the code is 10900 and the
+        # reason is in outputText, which is only there on the failing reply)
+        snap = (code, s.get("code"), d.get("status"), d.get("outputText"))
+        if snap != last:
+            print(f"    update/status: {json.dumps(s, ensure_ascii=False)[:600]}")
+            last = snap
+        if d.get("status") in (2, 3, 4, 5) or (s.get("code") not in (0, None) and s.get("code") != 10900):
             break
-        time.sleep(2)
+        time.sleep(0.5)
 
     code, inst = c.installed()
     for a in ((inst.get("data") or {}).get("list") or []):
